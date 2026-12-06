@@ -64,11 +64,29 @@ describe("loadAgents", () => {
     expect(config.agents[0]!.email).toBe("a@example.com");
   });
 
-  test("allowedGuildIds の形式が違う値が混ざれば、そのエージェントは何も扱わない", () => {
-    const json = JSON.stringify({ agents: [{ id: "x", email: "x@example.com", botTokenEnv: "DISCORD_BOT_TOKEN_X", allowedGuildIds: ["abc"] }] });
+  test("allowedGuildIds が不正なら全体の設定を拒否する", () => {
+    for (const allowedGuildIds of [GA, null, {}, ["abc"], [GA, 42]]) {
+      const json = JSON.stringify({ agents: [{ id: "x", email: "x@example.com", botTokenEnv: "DISCORD_BOT_TOKEN_X", allowedGuildIds }] });
+      expect(agentsJsonError(json)).toContain("allowedGuildIds");
+      expect(loadAgents(baseEnv({ AGENTS_JSON: json })).kind).toBe("invalid");
+    }
+  });
+
+  test("allowedGuildIds の明示的な空配列は全サーバーを拒否する", () => {
+    const json = JSON.stringify({ agents: [{ id: "x", email: "x@example.com", botTokenEnv: "DISCORD_BOT_TOKEN_X", allowedGuildIds: [] }] });
     const config = loadAgents(baseEnv({ AGENTS_JSON: json, DISCORD_BOT_TOKEN_X: "token-x" }));
     if (config.kind !== "agents") throw new Error("agents のはず");
     expect(config.agents[0]!.allowedGuilds).toEqual(new Set());
+  });
+
+  test("別エージェントが同じ Bot シークレットを参照する設定を拒否する", () => {
+    const botTokenEnv = "DISCORD_BOT_TOKEN_SHARED";
+    const json = JSON.stringify({ agents: [
+      { id: "a", email: "a@example.com", botTokenEnv },
+      { id: "b", email: "b@example.com", botTokenEnv },
+    ] });
+    expect(agentsJsonError(json)).toContain("botTokenEnv");
+    expect(loadAgents(baseEnv({ AGENTS_JSON: json })).kind.toBe("invalid");
   });
 
   test("壊れた設定は invalid（fail closed）", () => {
