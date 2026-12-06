@@ -37,7 +37,7 @@ Worker が読む値は次のとおり。
 | --- | --- | --- |
 | `DISCORD_BOT_TOKEN` | シークレット | Bot のトークン |
 | `ALLOWED_EMAIL` | シークレット | Access で許可した自分のメールアドレス（`AGENTS_JSON` を使う構成では使わない） |
-| `AGENTS_JSON` | `vars`（任意） | 複数 Bot 構成のバインディング（JSON）。空なら従来の単一 Bot 構成。下の「複数 Bot で使う」 |
+| `AGENTS_JSON` | `vars`（任意）。CI ではリポジトリ変数でも渡せる | 複数 Bot 構成のバインディング（JSON）。空なら従来の単一 Bot 構成。下の「複数 Bot で使う」 |
 | `DISCORD_BOT_TOKEN_<ID>` | シークレット | `AGENTS_JSON` の `botTokenEnv` が指す、Bot ごとのトークン |
 | `MCP_HOST` / `ACCESS_TEAM_DOMAIN` / `ACCESS_AUD` | `vars`（上の表） | ホスト名と Access の値 |
 | `ALLOWED_GUILD_IDS` | `vars`（任意）。CI ではリポジトリ変数でも渡せる | 扱うサーバーを限る（カンマ区切り。空なら Bot が入っている全サーバー） |
@@ -120,7 +120,7 @@ Access アプリの作成（2・3）、シークレット（5）、CI の変数�
   bun run smoke
   ```
 
-- **CI から**：GitHub のリポジトリ変数（Settings → Secrets and variables → Actions → Variables）に `MCP_HOST`・`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD` を入れ、`DEPLOY_MCP` を `true` にする。`main` への push（または `main` での手動実行 `workflow_dispatch`）で同じ `bun run deploy` が走り、続けて `SMOKE_HOST` に `MCP_HOST` を渡してスモークテストを走らせる。3つのどれかが空なら、デプロイとスモークテストを飛ばして警告を出す（ジョブは成功のまま、本番は前の版のまま）。シークレットなどは [運用](../operations/README.md)。
+- **CI から**：GitHub のリポジトリ変数（Settings → Secrets and variables → Actions → Variables）に `MCP_HOST`・`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD` を入れ、`DEPLOY_MCP` を `true` にする。`main` への push（または `main` での手動実行 `workflow_dispatch`）で同じ `bun run deploy` が走り、続けて `SMOKE_HOST` に `MCP_HOST` を渡してスモークテストを走らせる。3つのどれかが空なら、デプロイとスモークテストを飛ばして警告を出す（ジョブは成功のまま、本番は前の版のまま）。任意のリポジトリ変数 `ALLOWED_GUILD_IDS`・`AGENTS_JSON` も、入れればそのままデプロイに渡る（`AGENTS_JSON` が空なら従来の単一 Bot 構成のまま）。シークレットなどは [運用](../operations/README.md)。
 - `bun run smoke` は `SMOKE_HOST` が無ければ `wrangler.deploy.jsonc` の `vars.MCP_HOST` を見る。例のホスト名のままなら問い合わせずに止まる。
 
 ## 注意
