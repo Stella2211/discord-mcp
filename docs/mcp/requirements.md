@@ -5,7 +5,7 @@
 - Cloudflare Access の Managed OAuth を前段に置き、Worker でも `Cf-Access-Jwt-Assertion` を検査する（RS256、発行者、audience、メールアドレスが `ALLOWED_EMAIL` と一致）。
 - Access の設定値かメールアドレスが未設定なら 500（fail closed）。それ以外の拒否は 403 で、理由は本文に出さない。
 - `AGENTS_JSON` がある構成では、バインディングに登録されたメールアドレスの接続者だけが、そのメールに紐付いた Bot だけを使える。Bot をツールの入力で選ぶことはできない。バインディングに無いメールと、トークンのシークレットが無い・空のエージェントは 403、`AGENTS_JSON` が壊れていれば 500（fail closed）。
-- `AGENTS_JSON` のエージェントに `allowedGuildIds` があれば、そのエージェントはそのサーバーだけを扱う（無ければ `ALLOWED_GUILD_IDS` に従う）。
+- `AGENTS_JSON` のエージェントに `allowedGuildIds` があれば、そのエージェントはそのサーバーだけを扱う（無ければ `ALLOWED_GUILD_IDS` に従う）。空配列はすべてのサーバーを拒否し、不正な値は設定エラーにする。
 - `MCP_HOST` 以外のホスト、`/mcp` 以外のパスは 404。
 - `DEV_BYPASS_ACCESS=1` は localhost / 127.0.0.1 宛てのときだけ効く。
 

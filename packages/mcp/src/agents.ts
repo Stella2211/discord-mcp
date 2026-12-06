@@ -32,7 +32,7 @@ interface AgentEntry {
   id: string;
   email: string;
   botTokenEnv: string;
-  allowedGuildIds?: unknown;
+  allowedGuildIds?: string[];
 }
 
 // AGENTS_JSON の文字列を検査する。問題があれば理由（設定した人向け。秘密は含まない）、無ければ null。
@@ -57,6 +57,7 @@ function parseEntries(raw: string): AgentEntry[] | string {
   if (list.length === 0) return "agents が空";
   const ids = new Set<string>();
   const emails = new Set<string>();
+  const tokenEnvs = new Set<string>();
   const entries: AgentEntry[] = [];
   for (const item of list) {
     if (typeof item !== "object" || item === null) return "agents の要素がオブジェクトではない";
@@ -69,19 +70,16 @@ function parseEntries(raw: string): AgentEntry[] | string {
     const lower = email.trim().toLowerCase();
     if (ids.has(id)) return `agent の id が重複している: ${id}`;
     if (emails.has(lower)) return "agent の email が重複している";
+    if (tokenEnvs.has(botTokenEnv)) return `agent ${id} の botTokenEnv が重複している`;
+    if (allowedGuildIds !== undefined && (!Array.isArray(allowedGuildIds) || !allowedGuildIds.every((v) => typeof v === "string" && SNOWFLAKE.test(v)))) {
+      return `agent ${id} の allowedGuildIds はサーバーIDの配列にする`;
+    }
     ids.add(id);
     emails.add(lower);
+    tokenEnvs.add(botTokenEnv);
     entries.push({ id, email: lower, botTokenEnv, allowedGuildIds });
   }
   return entries;
-}
-
-// allowedGuildIds の解釈は ALLOWED_GUILD_IDS（parseGuildList）と同じ流儀。
-// 未指定・空なら null（ALLOWED_GUILD_IDS に従う）。形式が違う値が混ざれば何も扱わない（空の集合）
-function parseGuildIds(value: unknown): ReadonlySet<string> | null {
-  if (!Array.isArray(value) || value.length === 0) return null;
-  if (!value.every((v) => typeof v === "string" && SNOWFLAKE.test(v))) return new Set();
-  return new Set(value as string[]);
 }
 
 // 環境からバインディングを解決する。AGENTS_JSON が壊れていれば invalid（呼び出し側が fail closed にする）
@@ -100,7 +98,8 @@ export function loadAgents(env: Env): AgentsConfig {
       botTokenEnv: e.botTokenEnv,
       token,
       configured: token.length > 0,
-      allowedGuilds: parseGuildIds(e.allowedGuildIds),
+      // 未指定だけが全体設定を継承する。明示した空配列はすべてのサーバーを拒否する。
+      allowedGuilds: e.allowedGuildIds === undefined ? null : new Set(e.allowedGuildIds),
     };
   });
   return { kind: "agents", agents };

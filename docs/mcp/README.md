@@ -78,7 +78,7 @@ Worker が読む値は次のとおり。
 | `id` | エージェントの識別子（小文字の英数字とハイフン）。ログに出る |
 | `email` | そのエージェントが Access で使うメールアドレス。JWT の `email` と小文字化して照合する |
 | `botTokenEnv` | その Bot のトークンを入れたシークレットの名前（`DISCORD_BOT_TOKEN_<大文字>` の形だけを受け付ける） |
-| `allowedGuildIds` | 任意。そのエージェントが扱うサーバーの ID。未指定・空なら `ALLOWED_GUILD_IDS` に従う。形式が違う ID が混ざれば、そのエージェントは何も扱わない |
+| `allowedGuildIds` | 任意。そのエージェントが扱うサーバーの ID。未指定なら `ALLOWED_GUILD_IDS` に従う。空配列ならすべてのサーバーを拒否する。不正な型や ID は設定エラー |
 
 手順：
 
@@ -100,7 +100,7 @@ Worker が読む値は次のとおり。
 決まり：
 
 - バインディングに無いメールアドレスは 403。参照先のシークレットが無い・空のエージェントも 403。
-- `AGENTS_JSON` が壊れている（JSON として読めない、`id`・`email` の重複、`botTokenEnv` の形が違う）場合は全体が 500 になる（fail closed）。
+- `AGENTS_JSON` が壊れている（JSON として読めない、`id`・`email`・`botTokenEnv` の重複、`botTokenEnv` や `allowedGuildIds` の形式が違う）場合は全体が 500 になる（fail closed）。
 - `AGENTS_JSON` を使う構成では `ALLOWED_EMAIL` は使わない。
 - ログにはエージェントの `id` が入る（メールアドレスは入らない）。
 - `list_guilds` の結果に、いま動いている Bot の名前と `user_id` が出る。エージェントが自分の名義を確かめるのに使える。
