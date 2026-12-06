@@ -5,6 +5,10 @@ declare namespace Cloudflare {
     DISCORD_BOT_TOKEN: string;
     ALLOWED_EMAIL: string;
     DEV_BYPASS_ACCESS?: string;
+    // ローカル開発で AGENTS_JSON 構成の Bot を選ぶ（DEV_BYPASS_ACCESS と併用。本番のホスト名では効かない）
+    DEV_AGENT_ID?: string;
+    // AGENTS_JSON の botTokenEnv が指す Bot ごとのトークン（DISCORD_BOT_TOKEN_<ID>）は名前が変わるのでここには書かない。
+    // 解決は src/agents.ts が env を Record として読んで行う
   }
 }
 

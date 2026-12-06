@@ -154,3 +154,10 @@ bun run service:install   # OS の起動（ログイン）時に自動で起動�
   - Clef は画像入力に対応している（Cloudflare のドキュメントの Vision: Yes。`images` に data URL を最大4枚）。URL は受け付けないので、ダウンロードして data URL で渡す。
   - OpenAI 互換は `image_url`（data URL）、Anthropic は base64 の image ブロックで渡す。
   - モデルが画像つきの呼び出しを 400 / 413 / 415 / 422 で断ったときは、画像を文字（URL）にして1回やり直す。画像を読めないモデルを使うなら `DECISION_IMAGES=false` にする。
+
+## 複数の Bot で使う
+
+通知Botは1プロセスで1つの Bot（`.env` の `DISCORD_BOT_TOKEN`）だけを見る。複数の Bot それぞれに通知させたいときは、Bot ごとにこのパッケージのコピーを用意し、それぞれの `.env` にその Bot のトークンと配送先を書いて、インスタンスを分けて起動する（設定の分離だけで、コードの変更は要らない）。
+
+- 自動起動の設定（`service:install`）はサービス名が固定（`pulsar-bot-notifier`）なので、そのままでは1インスタンス分しか登録できない。複数インスタンスを自動起動したいときは、生成されたユニット／plist／タスクの名前をインスタンスごとに変えて OS に登録する。
+- MCP 側の複数 Bot 構成（`AGENTS_JSON`）は [docs/mcp/](../mcp/README.md#複数-bot-で使うagents_json)。通知Botの Bot と MCP の Bot は、同じエージェントのもの同士で揃える。

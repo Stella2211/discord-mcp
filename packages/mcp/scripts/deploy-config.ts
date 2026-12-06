@@ -3,11 +3,13 @@
 // 環境変数 ALLOWED_GUILD_IDS は任意。あれば vars.ALLOWED_GUILD_IDS を置き換え、無い（空の）ときは wrangler.jsonc の値をそのまま使う。
 // wrangler.jsonc は書き換えない。生成物は git に入らない（.gitignore）。wrangler は main などの相対パスを
 // 設定ファイルの場所から解決するので、wrangler.jsonc と同じフォルダに置く。
+// AGENTS_JSON は任意。渡されたときだけ、形を検査して（agents.ts の検査と共通）生成物に入れる。
+import { agentsJsonError } from "../src/agents";
 
 // 生成するファイルの名前。package.json の deploy スクリプトの --config と揃える
 export const DEPLOY_CONFIG = "wrangler.deploy.jsonc";
 
-export type DeployValues = { MCP_HOST: string; ACCESS_TEAM_DOMAIN: string; ACCESS_AUD: string; ALLOWED_GUILD_IDS?: string };
+export type DeployValues = { MCP_HOST: string; ACCESS_TEAM_DOMAIN: string; ACCESS_AUD: string; ALLOWED_GUILD_IDS?: string; AGENTS_JSON?: string };
 
 export const HOSTNAME = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/i;
 
@@ -24,6 +26,12 @@ export function validate(values: Record<string, string | undefined>): DeployValu
   const result: DeployValues = { MCP_HOST: host, ACCESS_TEAM_DOMAIN: team, ACCESS_AUD: aud };
   const guilds = normalizeGuildIds(values.ALLOWED_GUILD_IDS);
   if (guilds !== undefined) result.ALLOWED_GUILD_IDS = guilds;
+  const agentsJson = values.AGENTS_JSON?.trim() ?? "";
+  if (agentsJson) {
+    const problem = agentsJsonError(agentsJson);
+    if (problem) throw new Error(`AGENTS_JSON が不正: ${problem}`);
+    result.AGENTS_JSON = agentsJson;
+  }
   return result;
 }
 
@@ -44,12 +52,18 @@ function replaceOne(text: string, key: string, value: string): string {
   return text.replace(re, (_m, head: string, tail: string) => `${head}${value}${tail}`);
 }
 
+// JSON の文字列に埋め込むためのエスケープ（AGENTS_JSON は JSON そのものを文字列として入れる）
+function escapeJsonString(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t");
+}
+
 export function applyDeployValues(text: string, values: DeployValues): string {
   let out = replaceOne(text, "pattern", values.MCP_HOST);
   out = replaceOne(out, "MCP_HOST", values.MCP_HOST);
   out = replaceOne(out, "ACCESS_TEAM_DOMAIN", values.ACCESS_TEAM_DOMAIN);
   out = replaceOne(out, "ACCESS_AUD", values.ACCESS_AUD);
   if (values.ALLOWED_GUILD_IDS !== undefined) out = replaceOne(out, "ALLOWED_GUILD_IDS", values.ALLOWED_GUILD_IDS);
+  if (values.AGENTS_JSON !== undefined) out = replaceOne(out, "AGENTS_JSON", escapeJsonString(values.AGENTS_JSON));
   return out;
 }
 
@@ -57,5 +71,5 @@ if (import.meta.main) {
   const values = validate(process.env);
   const base = await Bun.file(new URL("../wrangler.jsonc", import.meta.url)).text();
   await Bun.write(new URL(`../${DEPLOY_CONFIG}`, import.meta.url), applyDeployValues(base, values));
-  console.log(`${DEPLOY_CONFIG} を作った（ホスト: ${values.MCP_HOST}）`);
+  console.log(`${DEPLOY_CONFIG} を作った（ホスト: ${values.MCP_HOST}${values.AGENTS_JSON ? "、AGENTS_JSON あり" : ""}）`);
 }

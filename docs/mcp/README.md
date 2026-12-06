@@ -36,17 +36,20 @@ Worker が読む値は次のとおり。
 | 名前 | 種類 | 中身 |
 | --- | --- | --- |
 | `DISCORD_BOT_TOKEN` | シークレット | Bot のトークン |
-| `ALLOWED_EMAIL` | シークレット | Access で許可した自分のメールアドレス |
+| `ALLOWED_EMAIL` | シークレット | Access で許可した自分のメールアドレス（`AGENTS_JSON` を使う構成では使わない） |
+| `AGENTS_JSON` | `vars`（任意） | 複数 Bot 構成のバインディング（JSON）。空なら従来の単一 Bot 構成。下の「複数 Bot で使う」 |
+| `DISCORD_BOT_TOKEN_<ID>` | シークレット | `AGENTS_JSON` の `botTokenEnv` が指す、Bot ごとのトークン |
 | `MCP_HOST` / `ACCESS_TEAM_DOMAIN` / `ACCESS_AUD` | `vars`（上の表） | ホスト名と Access の値 |
 | `ALLOWED_GUILD_IDS` | `vars`（任意）。CI ではリポジトリ変数でも渡せる | 扱うサーバーを限る（カンマ区切り。空なら Bot が入っている全サーバー） |
 | `DEV_BYPASS_ACCESS` | `.dev.vars` | `1` で localhost / 127.0.0.1 宛てだけ Access の検査を飛ばす（`wrangler dev` 用。既定は無効） |
+| `DEV_AGENT_ID` | `.dev.vars`（任意） | `DEV_BYPASS_ACCESS` のときに使う Bot（`AGENTS_JSON` の agent の `id`）。無ければ単一 Bot |
 | `SMOKE_HOST` | `bun run smoke` の環境変数 | 疎通確認の対象のホスト名。無ければ `wrangler.deploy.jsonc` の `MCP_HOST` |
 
 Access アプリの作成（2・3）、シークレット（5）、CI の変数・シークレットは、`cd packages/mcp && bun run setup` でまとめてできる（IdP の選択と Instant authentication はダッシュボードのまま。[fork-setup/](../fork-setup/README.md)）。手で進めるときは次のとおり。
 
 1. 使うホスト名を決める。
 2. Cloudflare Zero Trust で self-hosted の Access アプリを作り、そのホスト名（パスなし）を保護する：
-   - ポリシーは自分のメールアドレス1件だけを Allow。IdP は好きなもの（GitHub など）を使い、IdP が1つなら Instant authentication をオンにする。
+   - ポリシーは自分のメールアドレス1件だけを Allow（複数 Bot 構成では、エージェントごとのメールアドレスを全部 Allow に入れる）。IdP は好きなもの（GitHub など）を使い、IdP が1つなら Instant authentication をオンにする。
    - Managed OAuth を有効にして DCR をオン。Allowed redirect URIs に `https://claude.ai/api/mcp/auth_callback` と `https://claude.com/api/mcp/auth_callback`。
 3. チームドメインと、Access アプリの AUD タグを控える。
 4. 扱うサーバーを限るなら `vars.ALLOWED_GUILD_IDS` にサーバーIDをカンマ区切りで書く。ID をコミットしたくないときは、環境変数（CI ならリポジトリ変数）`ALLOWED_GUILD_IDS` で渡す。空なら `wrangler.jsonc` の値のまま。
@@ -58,9 +61,52 @@ Access アプリの作成（2・3）、シークレット（5）、CI の変数�
    bunx wrangler secret put ALLOWED_EMAIL       # Access で許可した自分のメールアドレス
    ```
 
+   複数 Bot 構成ではシークレットの入れ方が変わる。下の「複数 Bot で使う」を見てください。
+
 6. 下の「デプロイ」のとおりにデプロイし、続けて `bun run smoke`。
 7. claude.ai のコネクタで、URL `https://<ホスト名>/mcp` のカスタムコネクタを追加し、ブラウザでログインする。
 8. ツールの権限：読み取りの4つは Always allow、書き込みの4つは Needs approval にするのがおすすめ（Bot の名前で投稿されるため）。
+
+## 複数 Bot で使う（AGENTS_JSON）
+
+複数のエージェント（AI）に、それぞれ専用の Bot の名前で投稿させたいときの構成。`vars` の `AGENTS_JSON` に「メールアドレス → Bot」の対応を書くと、接続者のメールアドレスから使う Bot が一意に決まる。Bot はツールの入力では選べないので、他のエージェントの Bot の名前で送ることはできない。`AGENTS_JSON` が空なら、従来どおり単一 Bot（`DISCORD_BOT_TOKEN` + `ALLOWED_EMAIL`）で動く。
+
+```json
+{"agents":[{"id":"agent-a","email":"agent-a@example.com","botTokenEnv":"DISCORD_BOT_TOKEN_AGENT_A","allowedGuildIds":["123456789012345678"]},{"id":"agent-b","email":"agent-b@example.com","botTokenEnv":"DISCORD_BOT_TOKEN_AGENT_B"}]}
+```
+
+| キー | 内容 |
+| --- | --- |
+| `id` | エージェントの識別子（小文字の英数字とハイフン）。ログに出る |
+| `email` | そのエージェントが Access で使うメールアドレス。JWT の `email` と小文字化して照合する |
+| `botTokenEnv` | その Bot のトークンを入れたシークレットの名前（`DISCORD_BOT_TOKEN_<大文字>` の形だけを受け付ける） |
+| `allowedGuildIds` | 任意。そのエージェントが扱うサーバーの ID。未指定なら `ALLOWED_GUILD_IDS` に従う。空配列ならすべてのサーバーを拒否する。不正な型や ID は設定エラー |
+
+手順：
+
+1. エージェントごとに Discord の Bot を作り、使わせるサーバーに招待する（Bot の作り方は [docs/discord-app/](../discord-app/README.md)）。
+2. Access アプリのポリシーの Allow に、エージェントごとのメールアドレスを全部入れる。
+3. Bot ごとにトークンをシークレットへ入れる：
+
+   ```bash
+   bunx wrangler secret put DISCORD_BOT_TOKEN_AGENT_A
+   bunx wrangler secret put DISCORD_BOT_TOKEN_AGENT_B
+   ```
+
+4. デプロイのときに環境変数 `AGENTS_JSON` を渡す（`bun run deploy` が形を検査し、壊れていればデプロイせずに止まる）。手元の `wrangler.jsonc` に直接書いてもよいが、値はプレースホルダー扱いなのでコミットしないこと。
+
+   ```bash
+   MCP_HOST=… ACCESS_TEAM_DOMAIN=… ACCESS_AUD=… AGENTS_JSON='{"agents":[…]}' bun run deploy
+   ```
+
+決まり：
+
+- バインディングに無いメールアドレスは 403。参照先のシークレットが無い・空のエージェントも 403。
+- `AGENTS_JSON` が壊れている（JSON として読めない、`id`・`email`・`botTokenEnv` の重複、`botTokenEnv` や `allowedGuildIds` の形式が違う）場合は全体が 500 になる（fail closed）。
+- `AGENTS_JSON` を使う構成では `ALLOWED_EMAIL` は使わない。
+- ログにはエージェントの `id` が入る（メールアドレスは入らない）。
+- `list_guilds` の結果に、いま動いている Bot の名前と `user_id` が出る。エージェントが自分の名義を確かめるのに使える。
+- ローカル開発では `.dev.vars` に `AGENTS_JSON` と各トークンを書き、`DEV_AGENT_ID` に agent の `id` を書くとその Bot で動く（`DEV_BYPASS_ACCESS=1` のときだけ）。
 
 ## デプロイ
 

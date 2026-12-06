@@ -18,6 +18,8 @@
     "ACCESS_TEAM_DOMAIN": "",
     "ACCESS_AUD": "",
     // 空なら Bot が入っている全サーバー。カンマ区切りでサーバーIDを書くと、そのサーバーだけを扱う
-    "ALLOWED_GUILD_IDS": ""
+    "ALLOWED_GUILD_IDS": "",
+    // 複数 Bot 構成のバインディング（JSON 文字列）。空なら従来の単一 Bot 構成。書き方は docs/mcp/README.md
+    "AGENTS_JSON": ""
   }
 }
