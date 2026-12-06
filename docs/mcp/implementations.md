@@ -2,9 +2,10 @@
 
 | ファイル | 役割 |
 | --- | --- |
-| `packages/mcp/src/index.ts` | Worker の入口。ホストとパスの確認、Access の検査、`createMcpHandler`（agents）への受け渡し |
-| `packages/mcp/src/access.ts` | Access の JWT 検査（jose）。署名・発行者・audience・メールアドレスを確認する |
-| `packages/mcp/src/server.ts` | `McpServer` を作り、8つのツールを登録する。リクエストごとに REST クライアントを作る |
+| `packages/mcp/src/index.ts` | Worker の入口。ホストとパスの確認、Access の検査と認可（メールアドレス→Bot の決定）、`createMcpHandler`（agents）への受け渡し |
+| `packages/mcp/src/access.ts` | Access の JWT 検査（jose）。署名・発行者・audience を確認し、接続者のメールアドレスを取り出す |
+| `packages/mcp/src/agents.ts` | `AGENTS_JSON` の検査と解決。メールアドレスから Bot（トークンと許可サーバー）を一意に決める。デプロイ前の検査（deploy-config）と共通 |
+| `packages/mcp/src/server.ts` | `McpServer` を作り、8つのツールを登録する。リクエストごとに REST クライアントを作る。使う Bot は接続者から決まる |
 | `packages/mcp/src/tools/common.ts` | 実行の文脈（REST、許可するサーバー、Bot 自身の情報のキャッシュ）、入力の部品、結果の組み立て、エラーの文言、サーバー・チャンネルの確認、メッセージの整形、メンションの組み立て |
 | `packages/mcp/src/tools/list-guilds.ts` | `GET /users/@me/guilds`（200件ずつ、最大5ページ） |
 | `packages/mcp/src/tools/list-channels.ts` | サーバー・Bot のメンバー情報・チャンネル・進行中のスレッドを並行して取り、`channelPermissions` で権限を計算する |
@@ -29,4 +30,4 @@
 
 ## テスト
 
-`packages/mcp/test/`：Access とルーティング（自前の鍵で署名した JWT）、8つのツール（`globalThis.fetch` を差し替えた偽の Discord API）、デプロイ用の設定の生成と `deploy` スクリプトの形（`deploy-config.test.ts`）。
+`packages/mcp/test/`：Access とルーティング（自前の鍵で署名した JWT）、8つのツール（`globalThis.fetch` を差し替えた偽の Discord API）、デプロイ用の設定の生成と `deploy` スクリプトの形（`deploy-config.test.ts`）、`AGENTS_JSON` の解決と JWT ごとの Bot の切り替わり（`agents.test.ts`）。

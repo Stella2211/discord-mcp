@@ -2,7 +2,7 @@
 
 # discord-mcp
 
-1つの Discord Bot（トークン1つ）を、通知Botと MCP の2か所から使う仕組みです。
+1つの Discord Bot（トークン1つ）を、通知Botと MCP の2か所から使う仕組みです。MCP は任意で、接続者（メールアドレス）ごとに別の Bot を使う複数 Bot 構成にもできます。
 
 - **通知Bot**（`packages/notifier`）：常駐PCで動く。新しい投稿のうち、自分へのメンションなどはすぐに、それ以外は判定モデルが「関係ありそう」としたものだけ（判定モデルを使わない設定では、見られるチャンネルのすべての投稿）を、[duet-send](https://github.com/Stella2211/duet-send) で Claude Duet に知らせる。
 - **Discord MCP**（`packages/mcp`）：Cloudflare Workers + Cloudflare Access で動くリモートMCPサーバー。claude.ai から、サーバー・チャンネルの一覧、過去の投稿の読み取り、検索、投稿、返信、リアクション、Bot 自身の投稿の編集ができる。
@@ -44,6 +44,8 @@ bun install
    MCP_HOST=… ACCESS_TEAM_DOMAIN=… ACCESS_AUD=… bun run deploy
    bun run smoke
    ```
+
+   複数 Bot 構成（エージェントごとに Bot を分ける）にする場合は、[docs/mcp/ の「複数 Bot で使う」](./docs/mcp/README.md#複数-bot-で使うagents_json)を見てください。
 
 4. **claude.ai に追加する。** カスタムコネクタの URL に `https://<ホスト名>/mcp` を指定する。
 

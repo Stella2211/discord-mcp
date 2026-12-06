@@ -1,5 +1,6 @@
 // Cloudflare Access の JWT（Cf-Access-Jwt-Assertion）の検査。
-// Access の前段（Managed OAuth）を通ったリクエストだけが来る前提でも、Worker 側で署名・発行者・audience・メールを確かめる。
+// Access の前段（Managed OAuth）を通ったリクエストだけが来る前提でも、Worker 側で署名・発行者・audience を確かめる。
+// ここで取り出すのは「誰が来たか」（メールアドレス）までで、「その人が使える Bot」は agents.ts のバインディングで決める。
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 
 // JWKS はモジュールスコープでキャッシュする（jose が鍵の更新も面倒を見る）
@@ -25,12 +26,12 @@ function isJwksFetchError(err: unknown): boolean {
 const plain = (status: number, body: string) =>
   new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 
-// 通れば null、拒否するなら Response を返す。エラー本文に詳細は出さない
-export async function checkAccess(request: Request, env: Env): Promise<Response | null> {
+// JWT が正しければ接続者のメールアドレス（小文字化済み）、拒否するなら Response を返す。エラー本文に詳細は出さない
+export async function verifyAccess(request: Request, env: Env): Promise<{ email: string } | Response> {
   const teamDomain = env.ACCESS_TEAM_DOMAIN;
   const aud = env.ACCESS_AUD;
   // 未設定・不正値は fail closed
-  if (!teamDomain || !aud || !env.ALLOWED_EMAIL || !/^[a-z0-9.-]+$/i.test(teamDomain)) {
+  if (!teamDomain || !aud || !/^[a-z0-9.-]+$/i.test(teamDomain)) {
     console.log(JSON.stringify({ access: "misconfigured" }));
     return plain(500, "Server misconfigured");
   }
@@ -45,11 +46,11 @@ export async function checkAccess(request: Request, env: Env): Promise<Response 
       algorithms: ["RS256"],
     });
     const email = typeof payload.email === "string" ? payload.email.toLowerCase() : "";
-    if (!email || email !== env.ALLOWED_EMAIL.toLowerCase()) {
-      console.log(JSON.stringify({ access: "email_mismatch" }));
+    if (!email) {
+      console.log(JSON.stringify({ access: "jwt_invalid" }));
       return plain(403, "Forbidden");
     }
-    return null;
+    return { email };
   } catch (err) {
     // 鍵の取得に失敗したのか、トークン自体が不正なのかをログで区別する（レスポンスはどちらも403）
     console.log(JSON.stringify({ access: isJwksFetchError(err) ? "jwks_unavailable" : "jwt_invalid" }));

@@ -2,7 +2,7 @@
 
 # discord-mcp
 
-A single Discord bot (one bot token), used from two places: the notifier and the MCP server.
+A single Discord bot (one bot token), used from two places: the notifier and the MCP server. The MCP server can optionally use a separate bot for each connecting identity (by email address); see docs/mcp/README.md (in Japanese).
 
 - **Notifier bot** (`packages/notifier`): runs on an always-on PC. It forwards new messages to Claude Duet through [duet-send](https://github.com/Stella2211/duet-send). Mentions of you are forwarded right away. Everything else is forwarded only if a judge model says it looks relevant to you. If you turn the judge model off, every message in the channels the bot can see is forwarded.
 - **Discord MCP** (`packages/mcp`): a remote MCP server running on Cloudflare Workers behind Cloudflare Access. From claude.ai it can list servers and channels, read past messages, search, post, reply, add reactions, and edit the bot's own messages.

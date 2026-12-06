@@ -1,5 +1,11 @@
 # wrangler dev 用（.dev.vars にコピーして使う。.dev.vars はコミットしない）
 DISCORD_BOT_TOKEN=
 ALLOWED_EMAIL=
+# 複数 Bot 構成（任意）。AGENTS_JSON を書くと、接続者のメールアドレスごとに Bot が分かれる（docs/mcp/README.md）。
+# トークンは agent ごとに DISCORD_BOT_TOKEN_<ID> の名前で置く
+# AGENTS_JSON={"agents":[{"id":"agent-a","email":"agent-a@example.com","botTokenEnv":"DISCORD_BOT_TOKEN_AGENT_A"}]}
+# DISCORD_BOT_TOKEN_AGENT_A=
+# DEV_BYPASS_ACCESS=1 のとき、どの Bot で動かすか（AGENTS_JSON の agent の id）
+# DEV_AGENT_ID=
 # 1 にすると localhost / 127.0.0.1 宛てだけ Access の検査を飛ばす（本番のホスト名では効かない）
 DEV_BYPASS_ACCESS=

@@ -1,6 +1,6 @@
 ## プロジェクト概要
 
-discord-mcp は、1つの Discord Bot（1つのトークン）を2か所から使うモノレポ（Bun workspaces）。
+discord-mcp は、Discord Bot を2か所から使うモノレポ（Bun workspaces）。MCP は任意で、`AGENTS_JSON` により接続者（メールアドレス）ごとに別の Bot を使う複数 Bot 構成にもできる。
 
 - `packages/discord`：共通部品（REST クライアント、型、権限の計算、Snowflake、文字列の整形）。Bun と Workers の両方で動く。
 - `packages/notifier`：常駐PCの通知Bot（Gateway → 振り分け → 判定モデル → duet-send で Claude Duet へ）。Bun で動く。

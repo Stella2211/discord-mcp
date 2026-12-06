@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { createRest, type Rest } from "@discord-mcp/discord";
+import type { AgentBinding } from "./agents";
 import { registerAddReaction } from "./tools/add-reaction";
 import { createContext, type ToolContext } from "./tools/common";
 import { registerListChannels } from "./tools/list-channels";
@@ -9,9 +10,11 @@ import { registerEditMessage, registerReplyToMessage, registerSendMessage } from
 import { registerSearchMessages } from "./tools/search-messages";
 
 // 8ツールを登録する。読み取り4つ（list_guilds, list_channels, read_messages, search_messages）と、
-// 書き込み4つ（send_message, reply_to_message, edit_message, add_reaction）。スコープによる出し分けはしない
-export function createServer(env: Env, rest?: Rest): McpServer {
-  const ctx: ToolContext = createContext(env, rest ?? createRest({ token: env.DISCORD_BOT_TOKEN }));
+// 書き込み4つ（send_message, reply_to_message, edit_message, add_reaction）。
+// 使う Bot は接続者から決まる（AGENTS_JSON のバインディング。agents.ts）。ツールの入力では選べない。
+// AGENTS_JSON が無い構成では従来どおり DISCORD_BOT_TOKEN の単一 Bot
+export function createServer(env: Env, rest?: Rest, agent?: AgentBinding): McpServer {
+  const ctx: ToolContext = createContext(env, rest ?? createRest({ token: agent ? agent.token : env.DISCORD_BOT_TOKEN }), agent);
   const server = new McpServer({ name: "discord-mcp", version: "0.1.0" });
   registerListGuilds(server, ctx);
   registerListChannels(server, ctx);

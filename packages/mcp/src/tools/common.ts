@@ -15,6 +15,7 @@ import {
   type Rest,
 } from "@discord-mcp/discord";
 import * as z from "zod";
+import type { AgentBinding } from "../agents";
 
 // ---- 実行時の文脈 ----
 
@@ -23,6 +24,10 @@ export interface ToolContext {
   configured: boolean;
   // null なら Bot が入っている全サーバー
   allowedGuilds: ReadonlySet<string> | null;
+  // AGENTS_JSON 構成で接続者から決まったエージェント。単一 Bot 構成では null
+  agentId: string | null;
+  // 使っている Bot のトークンのシークレット名（未設定のときに案内する）
+  botTokenEnv: string;
   botUser(): Promise<APIUser>;
 }
 
@@ -34,12 +39,14 @@ export function parseGuildList(value: string | undefined): ReadonlySet<string> |
   return new Set(ids);
 }
 
-export function createContext(env: Env, rest: Rest): ToolContext {
+export function createContext(env: Env, rest: Rest, agent?: AgentBinding): ToolContext {
   let me: Promise<APIUser> | null = null;
   return {
     rest,
-    configured: Boolean(env.DISCORD_BOT_TOKEN),
-    allowedGuilds: parseGuildList(env.ALLOWED_GUILD_IDS),
+    configured: agent ? agent.configured : Boolean(env.DISCORD_BOT_TOKEN),
+    allowedGuilds: agent?.allowedGuilds ?? parseGuildList(env.ALLOWED_GUILD_IDS),
+    agentId: agent?.id ?? null,
+    botTokenEnv: agent?.botTokenEnv ?? "DISCORD_BOT_TOKEN",
     botUser: () => {
       me ??= rest.get<APIUser>("/users/@me").catch((err) => {
         me = null;
@@ -116,17 +123,19 @@ export async function runTool(
   fn: () => Promise<{ result: ToolResult; count: number }>,
 ): Promise<ToolResult> {
   const started = Date.now();
+  // ログはツール名・件数・所要時間・失敗の種類だけ。AGENTS_JSON 構成ではエージェントの id も出す（メールアドレスは出さない）
+  const log = (fields: Record<string, unknown>) => console.log(JSON.stringify(ctx.agentId ? { agent: ctx.agentId, ...fields } : fields));
   if (!ctx.configured) {
-    console.log(JSON.stringify({ tool, error: "misconfigured" }));
-    return failure("DISCORD_BOT_TOKEN が設定されていないため使えない。");
+    log({ tool, error: "misconfigured" });
+    return failure(`${ctx.botTokenEnv} が設定されていないため使えない。`);
   }
   try {
     const { result: out, count } = await fn();
-    console.log(JSON.stringify({ tool, count, ms: Date.now() - started }));
+    log({ tool, count, ms: Date.now() - started });
     return out;
   } catch (err) {
     const kind = err instanceof DiscordApiError ? `discord_${err.status}${err.code !== undefined ? `_${err.code}` : ""}` : err instanceof ToolError ? "input" : "unknown";
-    console.log(JSON.stringify({ tool, error: kind, ms: Date.now() - started }));
+    log({ tool, error: kind, ms: Date.now() - started });
     return failure(`失敗しました: ${describeError(err)}`);
   }
 }
@@ -135,7 +144,8 @@ export async function runTool(
 
 export function assertGuildAllowed(ctx: ToolContext, guildId: string): void {
   assertSnowflake(guildId, "guild_id");
-  if (ctx.allowedGuilds && !ctx.allowedGuilds.has(guildId)) throw new ToolError("このサーバーは扱わない設定になっている（ALLOWED_GUILD_IDS）。");
+  if (ctx.allowedGuilds && !ctx.allowedGuilds.has(guildId))
+    throw new ToolError(`このサーバーは扱わない設定になっている（${ctx.agentId ? "AGENTS_JSON の allowedGuildIds" : "ALLOWED_GUILD_IDS"}）。`);
 }
 
 // チャンネルを取り、サーバーのチャンネルで、扱ってよいサーバーのものかを確かめる（DM やグループDMは扱わない）
