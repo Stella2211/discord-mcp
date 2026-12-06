@@ -40,17 +40,19 @@ Worker が読む値は次のとおり。
 | `AGENTS_JSON` | `vars`（任意） | 複数 Bot 構成のバインディング（JSON）。空なら従来の単一 Bot 構成。下の「複数 Bot で使う」 |
 | `DISCORD_BOT_TOKEN_<ID>` | シークレット | `AGENTS_JSON` の `botTokenEnv` が指す、Bot ごとのトークン |
 | `MCP_HOST` / `ACCESS_TEAM_DOMAIN` / `ACCESS_AUD` | `vars`（上の表） | ホスト名と Access の値 |
-| `ALLOWED_GUILD_IDS` | `vars`（任意） | 扱うサーバーを限る（カンマ区切り。空なら Bot が入っている全サーバー） |
+| `ALLOWED_GUILD_IDS` | `vars`（任意）。CI ではリポジトリ変数でも渡せる | 扱うサーバーを限る（カンマ区切り。空なら Bot が入っている全サーバー） |
 | `DEV_BYPASS_ACCESS` | `.dev.vars` | `1` で localhost / 127.0.0.1 宛てだけ Access の検査を飛ばす（`wrangler dev` 用。既定は無効） |
 | `DEV_AGENT_ID` | `.dev.vars`（任意） | `DEV_BYPASS_ACCESS` のときに使う Bot（`AGENTS_JSON` の agent の `id`）。無ければ単一 Bot |
 | `SMOKE_HOST` | `bun run smoke` の環境変数 | 疎通確認の対象のホスト名。無ければ `wrangler.deploy.jsonc` の `MCP_HOST` |
+
+Access アプリの作成（2・3）、シークレット（5）、CI の変数・シークレットは、`cd packages/mcp && bun run setup` でまとめてできる（IdP の選択と Instant authentication はダッシュボードのまま。[fork-setup/](../fork-setup/README.md)）。手で進めるときは次のとおり。
 
 1. 使うホスト名を決める。
 2. Cloudflare Zero Trust で self-hosted の Access アプリを作り、そのホスト名（パスなし）を保護する：
    - ポリシーは自分のメールアドレス1件だけを Allow（複数 Bot 構成では、エージェントごとのメールアドレスを全部 Allow に入れる）。IdP は好きなもの（GitHub など）を使い、IdP が1つなら Instant authentication をオンにする。
    - Managed OAuth を有効にして DCR をオン。Allowed redirect URIs に `https://claude.ai/api/mcp/auth_callback` と `https://claude.com/api/mcp/auth_callback`。
 3. チームドメインと、Access アプリの AUD タグを控える。
-4. 扱うサーバーを限るなら `vars.ALLOWED_GUILD_IDS` にサーバーIDをカンマ区切りで書く。
+4. 扱うサーバーを限るなら `vars.ALLOWED_GUILD_IDS` にサーバーIDをカンマ区切りで書く。ID をコミットしたくないときは、環境変数（CI ならリポジトリ変数）`ALLOWED_GUILD_IDS` で渡す。空なら `wrangler.jsonc` の値のまま。
 5. シークレットを入れる（値はプロンプトに入力する）：
 
    ```bash
@@ -118,7 +120,7 @@ Worker が読む値は次のとおり。
   bun run smoke
   ```
 
-- **CI から**：GitHub のリポジトリ変数（Settings → Secrets and variables → Actions → Variables）に `MCP_HOST`・`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD` を入れ、`DEPLOY_MCP` を `true` にする。`main` への push で同じ `bun run deploy` が走り、続けて `SMOKE_HOST` に `MCP_HOST` を渡してスモークテストを走らせる。3つのどれかが空なら、デプロイとスモークテストを飛ばして警告を出す（ジョブは成功のまま、本番は前の版のまま）。シークレットなどは [運用](../operations/README.md)。
+- **CI から**：GitHub のリポジトリ変数（Settings → Secrets and variables → Actions → Variables）に `MCP_HOST`・`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD` を入れ、`DEPLOY_MCP` を `true` にする。`main` への push（または `main` での手動実行 `workflow_dispatch`）で同じ `bun run deploy` が走り、続けて `SMOKE_HOST` に `MCP_HOST` を渡してスモークテストを走らせる。3つのどれかが空なら、デプロイとスモークテストを飛ばして警告を出す（ジョブは成功のまま、本番は前の版のまま）。シークレットなどは [運用](../operations/README.md)。
 - `bun run smoke` は `SMOKE_HOST` が無ければ `wrangler.deploy.jsonc` の `vars.MCP_HOST` を見る。例のホスト名のままなら問い合わせずに止まる。
 
 ## 注意
