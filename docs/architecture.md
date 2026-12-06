@@ -17,6 +17,7 @@
 ```
 
 - 同じ Bot トークンを両方で使う。Gateway に接続するのは通知Botだけ（Workers は REST だけを使う）。
+- MCP は任意で複数 Bot 構成にできる（`AGENTS_JSON`）。接続者のメールアドレスごとに Bot が固定され、各エージェントは自分の Bot でしか読み書きできない。通知Botは Bot ごとにインスタンスを分ける。
 - 通知Botが Duet に知らせ、Duet は必要なら MCP のツールで前後を読んだり返信したりする。
 
 ## パッケージ
@@ -38,7 +39,7 @@
 ## MCP の流れ（mcp）
 
 1. Cloudflare Access（Managed OAuth）が claude.ai からの接続を認証する。
-2. Worker が `Cf-Access-Jwt-Assertion` の署名・発行者・audience・メールアドレスを確認する。
+2. Worker が `Cf-Access-Jwt-Assertion` の署名・発行者・audience・メールアドレスを確認する。`AGENTS_JSON` 構成では、そのメールアドレスに紐付いた Bot と許可サーバーが、その接続で使える範囲になる。
 3. ツールが Discord の REST API を呼ぶ。チャンネルを使うツールは、先にチャンネルを取り、サーバーのチャンネルか・扱ってよいサーバーかを確認する。
 
 ## 信頼の境界
