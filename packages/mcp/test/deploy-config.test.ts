@@ -42,6 +42,25 @@ describe("deploy-config", () => {
     expect(validate({ ...values, ACCESS_AUD: " abc123 " }).ACCESS_AUD).toBe("abc123");
   });
 
+  test("AGENTS_JSON は形を検査し、正しければ生成物に JSON 文字列として入れる", async () => {
+    const agents = JSON.stringify({ agents: [{ id: "agent-a", email: "a@example.com", botTokenEnv: "DISCORD_BOT_TOKEN_AGENT_A" }] });
+    const v = validate({ ...values, AGENTS_JSON: agents });
+    expect(v.AGENTS_JSON).toBe(agents);
+    const text = await Bun.file(new URL("../wrangler.jsonc", import.meta.url)).text();
+    const out = applyDeployValues(text, v);
+    expect(out).toContain('\\"agent-a\\"');
+    expect(out).toContain("a@example.com");
+    expect(out.split("\n").length).toBe(text.split("\n").length);
+    // AGENTS_JSON を渡さなければプレースホルダーのまま
+    expect(applyDeployValues(text, values)).toContain('"AGENTS_JSON": ""');
+  });
+
+  test("壊れた AGENTS_JSON はデプロイ前に断る", () => {
+    expect(() => validate({ ...values, AGENTS_JSON: "{oops" })).toThrow("AGENTS_JSON");
+    const bad = JSON.stringify({ agents: [{ id: "a", email: "a@example.com", botTokenEnv: "ALLOWED_EMAIL" }] });
+    expect(() => validate({ ...values, AGENTS_JSON: bad })).toThrow("AGENTS_JSON");
+  });
+
   test("キーが無い・重複している設定は書き換えない", () => {
     expect(() => applyDeployValues(`{ "MCP_HOST": "" }`, values)).toThrow("pattern");
     const twice = `"pattern": "a", "pattern": "b", "MCP_HOST": "", "ACCESS_TEAM_DOMAIN": "", "ACCESS_AUD": ""`;

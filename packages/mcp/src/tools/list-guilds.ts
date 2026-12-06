@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import { clean, type APIPartialGuild } from "@discord-mcp/discord";
+import { clean, displayName, type APIPartialGuild } from "@discord-mcp/discord";
 import { result, runTool, type ToolContext } from "./common";
 
 export function registerListGuilds(server: McpServer, ctx: ToolContext): void {
@@ -22,8 +22,10 @@ export function registerListGuilds(server: McpServer, ctx: ToolContext): void {
           after = list[list.length - 1]!.id;
         }
         const guilds = ctx.allowedGuilds ? all.filter((g) => ctx.allowedGuilds!.has(g.id)) : all;
-        const outside = [`サーバー ${guilds.length} 件。`];
-        if (ctx.allowedGuilds) outside.push("ALLOWED_GUILD_IDS に書かれたサーバーだけを返している。");
+        // 自分がどの Bot として動いているかを、接続したエージェントが確かめられるように出す
+        const me = await ctx.botUser();
+        const outside = [`サーバー ${guilds.length} 件。`, `Bot は ${clean(displayName(me), 60)}（user_id ${me.id}）として動いている。`];
+        if (ctx.allowedGuilds) outside.push(ctx.agentId ? "このエージェントに許可されたサーバーだけを返している。" : "ALLOWED_GUILD_IDS に書かれたサーバーだけを返している。");
         const lines = guilds.map((g) => `- guild_id ${g.id} | ${clean(g.name, 100)}`);
         return { result: result(outside, lines.join("\n") || "(なし)"), count: guilds.length };
       }),
