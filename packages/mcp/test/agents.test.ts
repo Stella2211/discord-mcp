@@ -86,7 +86,7 @@ describe("loadAgents", () => {
       { id: "b", email: "b@example.com", botTokenEnv },
     ] });
     expect(agentsJsonError(json)).toContain("botTokenEnv");
-    expect(loadAgents(baseEnv({ AGENTS_JSON: json })).kind.toBe("invalid");
+    expect(loadAgents(baseEnv({ AGENTS_JSON: json })).kind).toBe("invalid");
   });
 
   test("壊れた設定は invalid（fail closed）", () => {
