@@ -16,7 +16,8 @@ import {
   type ToolContext,
 } from "./common";
 
-const SEND_DESCRIPTION = "Bot の名前で投稿される。";
+// 投稿・返信の共通説明
+const SEND_NOTE = "Bot の名前で投稿される。";
 
 export const sendMessageInput = z.object({
   channel_id: channelIdSchema,
@@ -53,7 +54,7 @@ export function registerSendMessage(server: McpServer, ctx: ToolContext): void {
     "send_message",
     {
       title: "メッセージを送る",
-      description: SEND_DESCRIPTION,
+      description: `チャンネルかスレッドにメッセージを1件投稿する。${SEND_NOTE}`,
       inputSchema: sendMessageInput,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
@@ -76,7 +77,7 @@ export function registerReplyToMessage(server: McpServer, ctx: ToolContext): voi
     "reply_to_message",
     {
       title: "メッセージに返信する",
-      description: SEND_DESCRIPTION,
+      description: `特定のメッセージに返信する（Discord の返信の形で投稿する）。返信先の投稿者への通知は mention_author で切り替える。${SEND_NOTE}`,
       inputSchema: replyInput,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
