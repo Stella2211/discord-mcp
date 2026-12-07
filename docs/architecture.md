@@ -8,7 +8,7 @@
                 └──────┬───────────────────────────────────────▲──────────────────┘
                        │ MESSAGE_CREATE など                    │ 読む・送る（REST だけ）
         ┌──────────────▼──────────────┐           ┌────────────┴─────────────┐
-        │ 常駐PC: packages/notifier    │           │ Workers: packages/mcp     │
+        │ 常駐PC: client/duet          │           │ Workers: packages/mcp     │
         │  振り分け → 判定モデル         │           │  Access の JWT 検査       │
         │  → duet-send（claude -p）     │           │  → MCP（8ツール）          │
         └──────────────┬──────────────┘           └────────────▲─────────────┘
@@ -22,10 +22,12 @@
 
 ## パッケージ
 
+Bun workspaces は `packages/*` と `client/duet`。`client/` はエージェントごとの通知クライアントの置き場で、カノン用の通知Botが `client/duet` にある（`client/muse` は Python で workspace に含めない）。
+
 | パス | 役割 | 動く場所 |
 | --- | --- | --- |
 | `packages/discord` | REST クライアント、型、権限の計算、Snowflake、文字列の整形（区切り・制御文字の除去）。両方から使う共通部品。 | Bun と Workers の両方（`fetch` だけを使う） |
-| `packages/notifier` | 通知Bot。Gateway クライアント、振り分け、判定モデル、Duet への送信キュー、自動起動の設定。 | 常駐PC（Bun） |
+| `client/duet` | 通知Bot。Gateway クライアント、振り分け、判定モデル、Duet への送信キュー、自動起動の設定。 | 常駐PC（Bun） |
 | `packages/mcp` | Discord MCP。Access の検査、MCP サーバーとツール。 | Cloudflare Workers |
 
 ## 通知の流れ（notifier）

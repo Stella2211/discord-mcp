@@ -1,6 +1,6 @@
 # 自動起動（OS の起動・ログイン時）
 
-`packages/notifier` で `bun run service:install` を実行すると、OS に合わせて次を設定する。外すときは `bun run service:uninstall`。書く内容だけ見るときは `bun service/install.ts install --dry-run`。
+`client/duet` で `bun run service:install` を実行すると、OS に合わせて次を設定する。外すときは `bun run service:uninstall`。書く内容だけ見るときは `bun service/install.ts install --dry-run`。
 
 先に `.env` を作っておく（無いと止まる）。`claude` が PATH に無いと警告するので、そのときは `.env` に `DUET_CLAUDE_BIN`（claude のフルパス）を書く。
 
@@ -22,7 +22,7 @@
 
 ## 注意
 
-- 自動起動は、そのとき使っている bun のフルパスと `packages/notifier` のフォルダを書き込む。フォルダを移したら入れ直す。
+- 自動起動は、そのとき使っている bun のフルパスと `client/duet` のフォルダを書き込む。フォルダを移したら入れ直す。
 - macOS で `~/Documents` などの下に置くと、bun にフルディスクアクセスが要ることがある。ホームの直下などに置くと楽。
 - Windows の `--at-startup` はパスワードを保存しない方式（S4U）で登録する。この方式ではネットワーク上の共有フォルダは使えず、ログオンしていない間はユーザーの資格情報も使えない。duet-send が呼ぶ `claude` のログイン情報を読めないことがあるので、まず `--at-startup` なし（ログオン時）で試し、起動時にしたいときはログで送信が成功しているか確認する。
 - Windows のログは UTF-8 で追記する。

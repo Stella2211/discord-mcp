@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { buildLaunchdPlist, buildSystemdUnit, buildWindowsTaskScript, LABEL } from "../service/templates";
 
 test("systemd unit quotes paths and restarts", () => {
-  const u = buildSystemdUnit({ pkgDir: "/home/a b/discord-mcp/packages/notifier", bun: "/home/a b/.bun/bin/bun", pathDirs: ["/home/a b/.bun/bin"] });
-  expect(u).toContain("WorkingDirectory=/home/a b/discord-mcp/packages/notifier\n");
+  const u = buildSystemdUnit({ pkgDir: "/home/a b/discord-mcp/client/duet", bun: "/home/a b/.bun/bin/bun", pathDirs: ["/home/a b/.bun/bin"] });
+  expect(u).toContain("WorkingDirectory=/home/a b/discord-mcp/client/duet\n");
   expect(u).toContain('ExecStart="/home/a b/.bun/bin/bun" src/main.ts');
   expect(u).toContain("Restart=always");
   expect(u).toContain("WantedBy=default.target");

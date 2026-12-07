@@ -4,7 +4,7 @@
 
 | 値 | 通知Bot | MCP |
 | --- | --- | --- |
-| Bot のトークン | `packages/notifier/.env` の `DISCORD_BOT_TOKEN` | `wrangler secret put DISCORD_BOT_TOKEN` |
+| Bot のトークン | `client/duet/.env` の `DISCORD_BOT_TOKEN` | `wrangler secret put DISCORD_BOT_TOKEN` |
 | 判定モデルの API キー | `.env` の `CLOUDFLARE_AI_TOKEN`（Workers AI の権限だけ）/ `DECISION_API_KEY` / `ANTHROPIC_API_KEY` | ― |
 | 許可するメールアドレス | ― | `wrangler secret put ALLOWED_EMAIL` |
 | ホスト名・Access の設定値（秘密ではない） | ― | リポジトリ変数 `MCP_HOST`・`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`（`bun run deploy` が `wrangler.deploy.jsonc` に入れる。リポジトリの `wrangler.jsonc` はプレースホルダー） |
@@ -32,6 +32,6 @@
 ```bash
 bun run typecheck      # 3つのパッケージの型検査
 bun test               # 全テスト（Discord・判定モデル・duet-send には繋がない）
-cd packages/notifier && bun run check   # 実際のトークンで通知Botの設定を確認する
+cd client/duet && bun run check   # 実際のトークンで通知Botの設定を確認する
 cd packages/mcp && bun run smoke        # デプロイ後の疎通確認
 ```
