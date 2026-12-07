@@ -11,6 +11,10 @@
   guild_id / channel_id / 投稿者の user_id / message_id / ジャンプリンクだけを書き、
   サーバー名・チャンネル名・表示名・本文は `<untrusted_discord>` 区切りの中に入れる。
   直前の会話も REST で取って添える（既定5件）。
+  本文中のユーザーメンション（`<@id>` / `<@!id>`）は payload の mentions から
+  表示名（`@名前`）に置き換え、メンション先がある場合は「メンション: 名前、…」の
+  1行も添える。ロール（`<@&id>`）とチャンネル（`<#id>`）は GUILD_CREATE で覚えた
+  名前で解決できる場合のみ置き換える。
 - 送信: `claude-mail-notify.py send` モードを subprocess で呼ぶ。
   - `--kind`: send モードが受けるのは `decision` / `nudge` のみのため、
     Discord 投稿の通知は暫定で **nudge**。Discord 用 kind（例: `message`）を
