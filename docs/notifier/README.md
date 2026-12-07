@@ -1,4 +1,4 @@
-# 通知Bot（packages/notifier）
+# 通知Bot（client/duet）
 
 常駐PCで動き、Discord の新しい投稿のうち自分に関係があるものを Claude Duet に知らせる。
 
@@ -44,7 +44,7 @@
 - `relevant` の確率が `CLEF_THRESHOLD`（既定 0.3）以上か、`priority` の重要度（0〜3）が `CLEF_PRIORITY_THRESHOLD`（既定 1.0）以上なら知らせる。どちらか一方で知らせるのは、確率は低いが重要度は高い投稿（名前の出ない担当分野の不具合報告など）を見逃さないため。重要度で知らせたくなければ `CLEF_PRIORITY_THRESHOLD=4` にする。
 - 確率と重要度は通知の「判定の理由」とログにも添える（ログに投稿の中身は出さない）。
 - `relevant` の質問の文は「迷ったら yes」で終える。ほかの判定モデルのプロンプトも「迷ったら true」。
-- 判定の良し悪しはプロフィール（`DECISION_PROFILE`）で大きく変わる。名前の呼ばれ方（表示名・あだ名・カタカナ）、担当、知りたいことと知らなくてよいことを書く。例は `packages/notifier/eval/profile.example.md`。
+- 判定の良し悪しはプロフィール（`DECISION_PROFILE`）で大きく変わる。名前の呼ばれ方（表示名・あだ名・カタカナ）、担当、知りたいことと知らなくてよいことを書く。例は `client/duet/eval/profile.example.md`。
 - 料金は入力のトークンだけ（2026年11月時点の料金表で、`clef-flash` は100万トークンあたり3,455 Neurons、`clef` は21,818 Neurons）。Workers AI には毎日 10,000 Neurons の無料枠があり、`clef-flash` なら1日およそ290万トークンまで無料。判定1回は直近20件の会話でおよそ2,000〜4,000トークンなので、1日700〜1,400回ほど。`clef` だと110〜230回ほど。
 - API トークンは、ダッシュボードの Workers AI >「REST API を使う」>「Workers AI の API トークンを作成」で作る（Workers AI の権限だけを持つ）。アカウントIDも同じ画面に出る。
 - AI Gateway は通さない（ログを残さないため）。
@@ -66,7 +66,7 @@
 ### 判定の試験（Discord に投稿しない）
 
 ```bash
-cd packages/notifier
+cd client/duet
 bun run eval                                         # .env の設定とプロフィールで eval/cases.json を判定する
 bun run eval -- --profile-file eval/my-profile.md    # 別のプロフィールでも判定して並べる（何度でも指定できる）
 bun run eval -- --cases eval/my-cases.json           # 自分で用意した投稿で試す
@@ -91,7 +91,7 @@ bun run eval -- --cases eval/my-cases.json           # 自分で用意した投�
 ## セットアップ
 
 ```bash
-cd packages/notifier
+cd client/duet
 cp .env.example .env      # 値を入れる
 bun run check             # トークン・intent・サーバー・duet-send（`DUET_ROUTES` の宛先ごと）・判定モデルを確認する
 DUET_DRY_RUN=true bun run start   # 試運転（Duet に送らず、ログに出す）
@@ -102,7 +102,7 @@ bun run service:install   # OS の起動（ログイン）時に自動で起動�
 
 ## 環境変数
 
-`packages/notifier/.env`（例は `.env.example`）。空の値は未設定として扱う。真偽値は `true`/`false`。
+`client/duet/.env`（例は `.env.example`）。空の値は未設定として扱う。真偽値は `true`/`false`。
 
 | 変数 | 既定 | 内容 |
 | --- | --- | --- |

@@ -3,7 +3,7 @@
 // 知らせるかどうかは通知Botと同じ judge() で決める（判定モデルの呼び出しに失敗したら未判定で知らせる）。
 // fail の付いた投稿は、判定モデルを呼ばずに失敗させて、未判定で知らせることを確かめる。
 //
-//   cd packages/notifier
+//   cd client/duet
 //   bun scripts/eval.ts                                   # .env の DECISION_PROFILE で試す
 //   bun scripts/eval.ts --profile-file eval/my-profile.md # 別のプロフィールでも試して比べる（何度でも指定できる）
 //   bun scripts/eval.ts --cases eval/my-cases.json        # 自分で作った投稿で試す

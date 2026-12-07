@@ -1,13 +1,13 @@
 ## プロジェクト概要
 
-discord-mcp は、Discord Bot を2か所から使うモノレポ（Bun workspaces）。MCP は任意で、`AGENTS_JSON` により接続者（メールアドレス）ごとに別の Bot を使う複数 Bot 構成にもできる。
+discord-mcp は、Discord Bot を2か所から使うモノレポ（Bun workspaces。`packages/*` と `client/duet`）。MCP は任意で、`AGENTS_JSON` により接続者（メールアドレス）ごとに別の Bot を使う複数 Bot 構成にもできる。
 
 - `packages/discord`：共通部品（REST クライアント、型、権限の計算、Snowflake、文字列の整形）。Bun と Workers の両方で動く。
-- `packages/notifier`：常駐PCの通知Bot（Gateway → 振り分け → 判定モデル → duet-send で Claude Duet へ）。Bun で動く。
+- `client/duet`：常駐PCの通知Bot（Gateway → 振り分け → 判定モデル → duet-send で Claude Duet へ）。Bun で動く。
 - `packages/mcp`：Cloudflare Workers + Cloudflare Access のリモートMCPサーバー（Discord REST だけを使う8ツール）。Cloudflare Access の JWT を Worker 側でも検査する。
 
 - ドキュメントの索引：`docs/README.md`（構成は `docs/architecture.md`）
-- 主要コマンド：`bun run typecheck`（3パッケージの型検査）、`bun test`、`cd packages/notifier && bun run check`、`cd packages/mcp && bun run dev` / `bun run smoke` / `bun run deploy`
+- 主要コマンド：`bun run typecheck`（3パッケージの型検査）、`bun test`、`cd client/duet && bun run check`、`cd packages/mcp && bun run dev` / `bun run smoke` / `bun run deploy`
 - 注意：`packages/mcp` と `packages/discord` は Workers でも動く。Bun 固有の API（`Bun.file` など）を使わない。Bun は開発ツールと、通知Botの実行環境としてだけ使う。
 - 注意：Discord の利用者が書いたもの（本文・名前）は、通知文でも MCP の結果でも `wrapUntrusted` の区切りの内側に置く。送信系は `allowed_mentions.parse` を空にし、通知は明示した人にだけ届ける。
 - 注意：シークレット（Bot のトークン、API キー）・メールアドレス・Discord の ID をコードやドキュメントに書かない。例はプレースホルダーにする。

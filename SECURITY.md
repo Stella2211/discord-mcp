@@ -26,7 +26,7 @@ This is a small personal project. I will respond on a best-effort basis and cann
 In scope:
 
 - **MCP Worker** (`packages/mcp`): authentication and JWT checks, the 8 tools, and handling of text written by Discord users (`wrapUntrusted`, `allowed_mentions`)
-- **Notifier bot** (`packages/notifier`): forwarding and judging of messages, and handling of the bot token
+- **Notifier bot** (`client/duet`): forwarding and judging of messages, and handling of the bot token
 - **Shared code** (`packages/discord`)
 - **Cloudflare Access setup** as documented in this repository (the steps in `docs/mcp/`)
 
@@ -63,7 +63,7 @@ Out of scope:
 対象になるもの：
 
 - **MCP の Worker**（`packages/mcp`）：認証と JWT の検査、8つのツール、Discord の利用者が書いた文字列の扱い（`wrapUntrusted`、`allowed_mentions`）
-- **通知Bot**（`packages/notifier`）：メッセージの転送と判定、Bot トークンの扱い
+- **通知Bot**（`client/duet`）：メッセージの転送と判定、Bot トークンの扱い
 - **共通部品**（`packages/discord`）
 - このリポジトリの手順（`docs/mcp/`）で案内している **Cloudflare Access の設定**
 
