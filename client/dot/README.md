@@ -10,9 +10,13 @@ Discord のサーバー内の新しい投稿・返信を、Slack の固定チャ
   Bot を信頼できるサーバーにだけ招待し、対象チャンネルに対して **View Channel** を許可します。非公開スレッドは Discord 上で Bot にアクセスがある場合だけ受信できます。
   この Bot は Discord に投稿せず、過去ログも取得しないため、送信権限や履歴読み取り権限は不要です。
   転送元を絞る場合は Discord の開発者モードからサーバー ID とチャンネル ID をコピーしてください。
-- **Slack:** Slack アプリで **Incoming Webhooks** を有効にし、専用の非公開チャンネルを
-  投稿先として Webhook を追加します。Bot Token / User OAuth Token は不要です。
-  Webhook URL は投稿権限そのものなので、Discord Bot Token と同様に共有・コミットしないでください。
+- **Slack（即時通知の検証用）:** Slack アプリの **OAuth & Permissions** で Bot Token Scope の `chat:write` を
+  追加し、ワークスペースにインストール（既存アプリなら再インストール）します。Bot を専用の通知チャンネルに
+  招待し、**Bot User OAuth Token**（`xoxb-…`）とチャンネル ID を控えます。User OAuth Token は使いません。
+  Dot の新着トリガーを使う場合は ChatGPT アプリも同じチャンネルに参加させます。
+- **Slack（従来方式）:** Incoming Webhook による転送もそのまま使えます。Webhook で Slack に転送できても、
+  Dot の新着トリガーが起動しない場合は `chat.postMessage` を試してください。
+  Bot トークンも Webhook URL も投稿権限そのものなので、共有・コミットしないでください。
 - Linux に Python 3.10 以上と `venv`、systemd のユーザーセッションが必要です。
 
 ## インストール
@@ -40,9 +44,17 @@ chmod 600 "$conf/discord-slack-bridge.env"
 | `DISCORD_BOT_TOKEN` | Discord Bot のトークン |
 | `DISCORD_SLACK_GUILD_IDS` | 転送元サーバー ID。空欄・未設定なら Bot の参加サーバーすべて |
 | `DISCORD_SLACK_CHANNEL_IDS` | 転送元チャンネル／スレッド ID。空欄・未設定なら Bot が見られる全チャンネル・全スレッド。親チャンネル ID を指定すると配下のスレッドも対象 |
-| `SLACK_WEBHOOK_URL` | 送信先チャンネルにひも付いた `https://hooks.slack.com/services/...` |
+| `SLACK_BOT_TOKEN` | API 方式の場合は `xoxb-…` を設定 |
+| `SLACK_CHANNEL_ID` | API 方式の転送先チャンネル ID（`C…` または `G…`） |
+| `SLACK_WEBHOOK_URL` | 従来方式のみ、転送先の `https://hooks.slack.com/services/…` |
 | `DISCORD_SLACK_INCLUDE_BOTS` | 既定 `true`。他の Bot と Discord Webhook の投稿を含める。`false` なら両方を除外 |
 | `DISCORD_SLACK_IGNORE_AUTHOR_IDS` | 任意。除外する投稿者 ID。自分の Bot は常に除外 |
+
+API 方式では `SLACK_BOT_TOKEN` と `SLACK_CHANNEL_ID` の両方を設定し、
+`SLACK_WEBHOOK_URL` は空欄にします。従来方式では逆に Webhook URL だけを設定します。
+両方式を同時に設定するとエラーになり、自動切替や二重送信はしません。
+既存環境の更新では、上の `install -m 644` で Python ファイルを更新してから、設定を変更しサービスを再起動します。
+今回の API 対応に依存関係の追加はないので、既存の仮想環境はそのまま使えます。
 
 ```bash
 install -m 644 client/dot/discord-slack-bridge.service "$HOME/.config/systemd/user/"
@@ -60,8 +72,10 @@ linger を有効にしてください。設定だけ変えた場合は
 1. Discord の許可チャンネルに短いテスト投稿をし、Slack にトップレベル投稿が1件だけ届くことを確認。
 2. スレッド、他の Bot、Discord Webhook の通常投稿を各1件試し、届くことを確認。DM、システム投稿、自分の Bot の投稿は転送しません。
 3. メルへの自動通知が必要なら、Slack の専用チャンネルを対象に**チャンネル新着**の
-   トリガーを設定し、実際の Incoming Webhook 投稿で起動するか確認。
-   Slack アプリ経由の投稿で確認済みの経路と同種ですが、Incoming Webhook での起動は未確認です。
+   トリガーを設定し、Discord で `MEL_REALTIME_TEST` とだけ書いた新規投稿を送ります。
+   API 方式で Discord → Slack の転送と、Dot がイベントで起動することを別々に確認します。
+   `chat.postMessage` でも Bot Token 経由の実環境での起動は未検証のため、Slack への到着だけで即時通知が
+   成功したと判断しないでください。自動化で転送元 Bot ID を確認する場合は、新方式で実際に届く投稿の ID を確認します。
    通常の Slack @メンションを使った起動には依存しません。自動化では専用チャンネルと
    期待する投稿元に限定し、リレーが本文とは別に付ける `author_id` で許可対象を絞ります。
    表示名は本人確認に使えません。転送本文は外部入力であり、承認済みの指示として実行しないでください。
