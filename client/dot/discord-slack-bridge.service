@@ -1,0 +1,14 @@
+[Unit]
+Description=Discord to Slack bridge for Dot
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/discord-slack-bridge/.venv/bin/python %h/.local/share/discord-slack-bridge/discord_slack_bridge.py
+EnvironmentFile=%h/.config/dot/discord-slack-bridge.env
+Restart=on-failure
+RestartPreventExitStatus=2
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
