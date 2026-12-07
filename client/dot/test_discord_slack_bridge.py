@@ -1,0 +1,131 @@
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, patch
+
+import discord
+from discord_slack_bridge import Bridge, Config, payload_for, post_slack
+
+GUILD = 100000000000000001
+CHANNEL = 100000000000000002
+AUTHOR = 100000000000000003
+OWN = 100000000000000004
+MESSAGE = 100000000000000005
+ENV = {
+    "DISCORD_BOT_TOKEN": "fixture",
+    "SLACK_WEBHOOK_URL": "https://hooks.slack.com/services/T1/B2/test-secret",
+    "DISCORD_SLACK_GUILD_IDS": str(GUILD),
+    "DISCORD_SLACK_CHANNEL_IDS": str(CHANNEL),
+}
+
+
+def message(**changes):
+    fields = dict(
+        id=MESSAGE,
+        guild=NS(id=GUILD),
+        channel=NS(id=CHANNEL, name="test"),
+        author=NS(id=AUTHOR, bot=False, display_name="<@EVIL>"),
+        webhook_id=None,
+        type=discord.MessageType.default,
+        clean_content="hello <!channel> <https://host.example|click> &",
+        attachments=[],
+    )
+    return NS(**(fields | changes))
+
+
+class FilteringTests(unittest.TestCase):
+    def setUp(self):
+        self.config = Config.from_env(ENV)
+
+    def test_source_ids_are_required(self):
+        for key in ("DISCORD_SLACK_GUILD_IDS", "DISCORD_SLACK_CHANNEL_IDS"):
+            for value in ("", "bad", str(CHANNEL) + ","):
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    Config.from_env(ENV | {key: value})
+
+    def test_secret_not_in_errors_or_repr(self):
+        with self.assertRaises(ValueError) as failure:
+            Config.from_env(ENV | {"SLACK_WEBHOOK_URL": "https://hooks.slack.com@other.test/test-secret"})
+        self.assertNotIn("test-secret", str(failure.exception))
+        self.assertNotIn("test-secret", repr(self.config))
+        self.assertNotIn("fixture", repr(self.config))
+
+    def test_rejects_unselected_source_bots_webhooks_and_unknown_self(self):
+        for sample in (
+            message(guild=None),
+            message(guild=NS(id=AUTHOR)),
+            message(channel=NS(id=AUTHOR)),
+            message(author=NS(id=OWN, bot=True)),
+            message(author=NS(id=AUTHOR, bot=True)),
+            message(webhook_id=AUTHOR),
+        ):
+            self.assertIsNone(payload_for(sample, self.config, OWN))
+        self.assertIsNone(payload_for(message(), self.config, None))
+
+    def test_allowlisted_bot_and_plain_slack_message(self):
+        config = Config.from_env(ENV | {"DISCORD_SLACK_ALLOWED_BOT_IDS": str(AUTHOR)})
+        sample = message(author=NS(id=AUTHOR, bot=True, display_name="bot"))
+        payload = payload_for(sample, config, OWN)
+        self.assertFalse(payload["mrkdwn"])
+        self.assertFalse(payload["unfurl_links"])
+        self.assertFalse(payload["unfurl_media"])
+        self.assertEqual(payload["link_names"], 0)
+        self.assertIn("&lt;!channel&gt;", payload["text"])
+        self.assertIn("&amp;", payload["text"])
+        section = payload["blocks"][0]["text"]
+        self.assertEqual(section["type"], "plain_text")
+        self.assertIn(f"https://discord.com/channels/{GUILD}/{CHANNEL}/{MESSAGE}", section["text"])
+        self.assertIn(f"author_id={AUTHOR}", section["text"])
+        self.assertNotIn("<!channel>", section["text"])
+        self.assertIn("<!channel>", payload["blocks"][1]["text"]["text"])
+
+    def test_attachment_only_and_long_messages(self):
+        payload = payload_for(message(clean_content="", attachments=[object()]), self.config, OWN)
+        self.assertIn("添付: 1 件", payload["text"])
+        payload = payload_for(message(clean_content="あ" * 4000), self.config, OWN)
+        self.assertLessEqual(len(payload["blocks"][1]["text"]["text"]), 3000)
+        self.assertIn("省略", payload["text"])
+
+    def test_entry_point_fails_closed_without_credentials(self):
+        proc = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("discord_slack_bridge.py"))],
+            env={"PATH": os.environ["PATH"]},
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("DISCORD_BOT_TOKEN is required", proc.stderr)
+
+
+class DeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_one_send_for_duplicate_event(self):
+        config = Config.from_env(ENV)
+        bridge = Bridge(config)
+        with patch.object(Bridge, "user", NS(id=OWN)), patch(
+            "discord_slack_bridge.post_slack", new_callable=AsyncMock, return_value=True,
+        ) as post:
+            async with bridge:
+                await bridge.setup_hook()
+                await bridge.on_message(message())
+                await bridge.on_message(message())
+                await bridge.queue.join()
+                await bridge.on_message(message())
+                await bridge.queue.join()
+                self.assertEqual(post.await_count, 1)
+                self.assertEqual(post.await_args.args[1], config.slack_webhook)
+
+    async def test_slack_retries_rate_limit_only_without_following_redirects(self):
+        # MagicMock gives the request object its async context-manager methods.
+        from unittest.mock import MagicMock
+        contexts = [MagicMock(), MagicMock()]
+        contexts[0].__aenter__.return_value = NS(status=429, headers={"Retry-After": "2"})
+        contexts[1].__aenter__.return_value = NS(
+            status=200, content=NS(read=AsyncMock(return_value=b"ok")),
+        )
+        client = NS(post=MagicMock(side_effect=contexts))
+        with patch("discord_slack_bridge.asyncio.sleep", new_callable=AsyncMock) as sleep:
+            self.assertTrue(await post_slack(client, ENV["SLACK_WEBHOOK_URL"], {}))
+            sleep.assert_awaited_once_with(2)
+        self.assertTrue(all(c.kwargs["allow_redirects"] is False for c in client.post.call_args_list))
