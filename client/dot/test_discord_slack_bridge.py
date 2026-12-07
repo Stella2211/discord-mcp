@@ -4,10 +4,10 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
-from discord_slack_bridge import Bridge, Config, payload_for, post_slack
+from discord_slack_bridge import Bridge, Config, SLACK_POST_MESSAGE_URL, payload_for, post_slack
 
 GUILD = 100000000000000001
 CHANNEL = 100000000000000002
@@ -19,6 +19,12 @@ ENV = {
     "SLACK_WEBHOOK_URL": "https://hooks.slack.com/services/T1/B2/test-secret",
     "DISCORD_SLACK_GUILD_IDS": str(GUILD),
     "DISCORD_SLACK_CHANNEL_IDS": str(CHANNEL),
+}
+
+API_ENV = ENV | {
+    "SLACK_WEBHOOK_URL": "",
+    "SLACK_BOT_TOKEN": "xoxb-test-token",
+    "SLACK_CHANNEL_ID": "C123ABC",
 }
 
 
@@ -55,6 +61,21 @@ class FilteringTests(unittest.TestCase):
         self.assertNotIn("test-secret", str(failure.exception))
         self.assertNotIn("test-secret", repr(self.config))
         self.assertNotIn("fixture", repr(self.config))
+
+    def test_slack_delivery_modes_require_exclusive_complete_credentials(self):
+        api = Config.from_env(API_ENV)
+        self.assertEqual(api.slack_channel_id, "C123ABC")
+        self.assertNotIn("xoxb-test-token", repr(api))
+        for overrides in (
+            {"SLACK_WEBHOOK_URL": ENV["SLACK_WEBHOOK_URL"]},
+            {"SLACK_BOT_TOKEN": ""},
+            {"SLACK_BOT_TOKEN": "xoxp-sample-secret"},
+            {"SLACK_CHANNEL_ID": ""},
+            {"SLACK_CHANNEL_ID": "https://example.invalid/test"},
+        ):
+            with self.subTest(keys=list(overrides)), self.assertRaises(ValueError) as failure:
+                Config.from_env(API_ENV | overrides)
+            self.assertNotIn("sample-secret", str(failure.exception))
 
     def test_rejects_unselected_source_and_unknown_self(self):
         for sample in (
@@ -142,11 +163,10 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
                 await bridge.on_message(message())
                 await bridge.queue.join()
                 self.assertEqual(post.await_count, 1)
-                self.assertEqual(post.await_args.args[1], config.slack_webhook)
+                self.assertEqual(post.await_args.args[1], config)
 
     async def test_slack_retries_rate_limit_only_without_following_redirects(self):
         # MagicMock gives the request object its async context-manager methods.
-        from unittest.mock import MagicMock
         contexts = [MagicMock(), MagicMock()]
         contexts[0].__aenter__.return_value = NS(status=429, headers={"Retry-After": "2"})
         contexts[1].__aenter__.return_value = NS(
@@ -154,6 +174,37 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         )
         client = NS(post=MagicMock(side_effect=contexts))
         with patch("discord_slack_bridge.asyncio.sleep", new_callable=AsyncMock) as sleep:
-            self.assertTrue(await post_slack(client, ENV["SLACK_WEBHOOK_URL"], {}))
+            self.assertTrue(await post_slack(client, Config.from_env(ENV), {}))
             sleep.assert_awaited_once_with(2)
         self.assertTrue(all(c.kwargs["allow_redirects"] is False for c in client.post.call_args_list))
+
+        self.assertTrue(all("headers" not in c.kwargs for c in client.post.call_args_list))
+
+    async def test_chat_post_message_has_fixed_endpoint_auth_and_destination(self):
+        config = Config.from_env(API_ENV)
+        body = payload_for(message(), config, OWN)
+        http = MagicMock()
+        http.__aenter__.return_value = NS(status=200, json=AsyncMock(return_value={"ok": True}))
+        client = NS(post=MagicMock(return_value=http))
+        self.assertTrue(await post_slack(client, config, body))
+        client.post.assert_called_once_with(
+            SLACK_POST_MESSAGE_URL, allow_redirects=False,
+            headers={"Authorization": "Bearer xoxb-test-token"},
+            json={**body, "channel": "C123ABC"},
+        )
+        self.assertNotIn("channel", body)
+
+    async def test_chat_post_message_detects_api_error_without_leaking_response(self):
+        config = Config.from_env(API_ENV)
+        http = MagicMock()
+        http.__aenter__.return_value = NS(
+            status=200, json=AsyncMock(return_value={
+                "ok": False, "error": "not_in_channel", "secret": "xoxb-test-token",
+            }),
+        )
+        client = NS(post=MagicMock(return_value=http))
+        with self.assertLogs("discord-slack-bridge", "WARNING") as logs:
+            self.assertFalse(await post_slack(client, config, {}))
+        self.assertIn("not_in_channel", logs.output[0])
+        self.assertNotIn("xoxb-test-token", " ".join(logs.output))
+        client.post.assert_called_once()

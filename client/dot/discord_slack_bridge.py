@@ -15,6 +15,8 @@ import discord
 LOG = logging.getLogger("discord-slack-bridge")
 SNOWFLAKE = re.compile(r"[1-9][0-9]{16,19}")
 WEBHOOK_PATH = re.compile(r"/services/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+")
+SLACK_CHANNEL_ID = re.compile(r"[CG][A-Z0-9]+")
+SLACK_POST_MESSAGE_URL = "https://slack.com/api/chat.postMessage"
 QUEUE_LIMIT = 100
 RECENT_LIMIT = 2048
 
@@ -37,6 +39,8 @@ class Config:
     channel_ids: frozenset[int]
     ignore_author_ids: frozenset[int]
     include_bots: bool
+    slack_bot_token: str = field(repr=False, default="")
+    slack_channel_id: str = ""
 
     @classmethod
     def from_env(cls, env):
@@ -44,18 +48,28 @@ class Config:
         if not token:
             raise ValueError("DISCORD_BOT_TOKEN is required")
         webhook = env.get("SLACK_WEBHOOK_URL", "").strip()
-        try:
-            url = urlsplit(webhook)
-        except ValueError:
-            raise ValueError("SLACK_WEBHOOK_URL: invalid Slack incoming webhook URL") from None
-        if (
-            url.scheme != "https"
-            or url.netloc != "hooks.slack.com"
-            or not WEBHOOK_PATH.fullmatch(url.path)
-            or url.query
-            or url.fragment
-        ):
-            raise ValueError("SLACK_WEBHOOK_URL: expected an https://hooks.slack.com/services/ URL")
+        slack_bot_token = env.get("SLACK_BOT_TOKEN", "").strip()
+        slack_channel_id = env.get("SLACK_CHANNEL_ID", "").strip()
+        if slack_bot_token or slack_channel_id:
+            if webhook:
+                raise ValueError("Choose either Slack Bot Token + channel or Incoming Webhook, not both")
+            if not re.fullmatch(r"xoxb-[A-Za-z0-9-]+", slack_bot_token):
+                raise ValueError("SLACK_BOT_TOKEN: expected a Slack Bot User OAuth Token (xoxb-)")
+            if not SLACK_CHANNEL_ID.fullmatch(slack_channel_id):
+                raise ValueError("SLACK_CHANNEL_ID: expected a Slack channel ID")
+        else:
+            try:
+                url = urlsplit(webhook)
+            except ValueError:
+                raise ValueError("SLACK_WEBHOOK_URL: invalid Slack incoming webhook URL") from None
+            if (
+                url.scheme != "https"
+                or url.netloc != "hooks.slack.com"
+                or not WEBHOOK_PATH.fullmatch(url.path)
+                or url.query
+                or url.fragment
+            ):
+                raise ValueError("Set SLACK_WEBHOOK_URL or SLACK_BOT_TOKEN + SLACK_CHANNEL_ID")
         include_bots = env.get("DISCORD_SLACK_INCLUDE_BOTS", "true").strip().lower() or "true"
         if include_bots not in ("true", "false"):
             raise ValueError("DISCORD_SLACK_INCLUDE_BOTS: expected true or false")
@@ -65,6 +79,7 @@ class Config:
             read_ids(env, "DISCORD_SLACK_CHANNEL_IDS"),
             read_ids(env, "DISCORD_SLACK_IGNORE_AUTHOR_IDS"),
             include_bots == "true",
+            slack_bot_token, slack_channel_id,
         )
 
 
@@ -140,12 +155,38 @@ def payload_for(message, config, own_id):
     }
 
 
-async def post_slack(session, url, payload):
+async def post_slack(session, config, payload):
+    if config.slack_bot_token:
+        url = SLACK_POST_MESSAGE_URL
+        request = {
+            "headers": {"Authorization": f"Bearer {config.slack_bot_token}"},
+            "json": {**payload, "channel": config.slack_channel_id},
+        }
+    else:
+        url = config.slack_webhook
+        request = {"json": payload}
+
     for attempt in range(3):
         try:
-            async with session.post(url, json=payload, allow_redirects=False) as response:
-                if response.status == 200 and (await response.content.read(16)).strip() == b"ok":
-                    return True
+            async with session.post(url, allow_redirects=False, **request) as response:
+                if response.status == 200:
+                    if config.slack_bot_token:
+                        try:
+                            result = await response.json()
+                        except ValueError:
+                            result = None
+                        if isinstance(result, dict) and result.get("ok") is True:
+                            return True
+                        # Slack may return HTTP 200 even when chat.postMessage fails.
+                        # Only log recognized error codes, never the response body.
+                        error = result.get("error") if isinstance(result, dict) else None
+                        if error in ("not_in_channel", "channel_not_found", "missing_scope", "invalid_auth", "token_revoked"):
+                            LOG.warning("Slack rejected a delivery (%s)", error)
+                        else:
+                            LOG.warning("Slack chat.postMessage did not confirm delivery")
+                        return False
+                    if (await response.content.read(16)).strip() == b"ok":
+                        return True
                 if response.status != 429:
                     LOG.warning("Slack rejected a delivery (HTTP %d)", response.status)
                     return False
@@ -213,7 +254,7 @@ class Bridge(discord.Client):
         while True:
             message_id, payload = await self.queue.get()
             try:
-                if await post_slack(self.session, self.config.slack_webhook, payload):
+                if await post_slack(self.session, self.config, payload):
                     self.recent.add(message_id)
                     self.order.append(message_id)
                     if len(self.order) > RECENT_LIMIT:
