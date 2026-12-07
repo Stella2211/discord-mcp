@@ -238,19 +238,54 @@ def author_name(msg):
 
 
 _MENTION_RE = re.compile(r"<@!?(\d{15,21})>")
+_ROLE_MENTION_RE = re.compile(r"<@&(\d{15,21})>")
+_CHANNEL_MENTION_RE = re.compile(r"<#(\d{15,21})>")
 
 
-def resolve_mentions(msg):
+def _user_display(user):
+    member = (user or {}).get("member") or {}
+    return display_name(user or {}, member.get("nick"))
+
+
+def mention_names(msg):
+    """メンション先の表示名を、mentions 配列の順で重複なく返す。"""
+    names = []
+    for u in msg.get("mentions") or []:
+        name = _user_display(u)
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def resolve_mentions(msg, channel_names=None, role_names=None):
+    """本文中のメンション表記を表示名に置き換える。
+
+    ユーザーは payload の mentions 配列から、ロールとチャンネルは
+    GUILD_CREATE で覚えた名前（channel_names / role_names）から解決する。
+    解決できないものは元の表記のまま残す。
+    """
     mentions = {u.get("id"): u for u in (msg.get("mentions") or [])}
 
     def repl(m):
         u = mentions.get(m.group(1))
         if not u:
             return m.group(0)
-        member = u.get("member") or {}
-        return "@" + display_name(u, member.get("nick"))
+        return "@" + _user_display(u)
 
-    return _MENTION_RE.sub(repl, msg.get("content") or "")
+    text = _MENTION_RE.sub(repl, msg.get("content") or "")
+    if role_names:
+        def role_repl(m):
+            name = role_names.get(m.group(1))
+            return "@" + name if name else m.group(0)
+
+        text = _ROLE_MENTION_RE.sub(role_repl, text)
+    if channel_names:
+        def channel_repl(m):
+            name = channel_names.get(m.group(1))
+            return "#" + name if name else m.group(0)
+
+        text = _CHANNEL_MENTION_RE.sub(channel_repl, text)
+    return text
 
 
 def _is_image(attachment):
@@ -261,8 +296,8 @@ def _is_image(attachment):
     return name.rsplit(".", 1)[-1] in ("png", "jpg", "jpeg", "gif", "webp") and not ct
 
 
-def message_text(msg, max_len=1000):
-    text = clean_body(resolve_mentions(msg), max_len)
+def message_text(msg, max_len=1000, channel_names=None, role_names=None):
+    text = clean_body(resolve_mentions(msg, channel_names, role_names), max_len)
     attachments = msg.get("attachments") or []
     if attachments:
         names = [clean(a.get("filename"), 60) for a in attachments[:3]]
@@ -285,19 +320,19 @@ def image_lines(msg):
     return "".join(lines)
 
 
-def message_line(msg, max_len=1000):
+def message_line(msg, max_len=1000, channel_names=None, role_names=None):
     reply = ""
     ref = msg.get("referenced_message")
     if ref:
         reply = f"（{author_name(ref)} への返信）"
-    return f"{jst(msg.get('timestamp'))} {author_name(msg)}{reply}: {message_text(msg, max_len)}{image_lines(msg)}"
+    return f"{jst(msg.get('timestamp'))} {author_name(msg)}{reply}: {message_text(msg, max_len, channel_names, role_names)}{image_lines(msg)}"
 
 
 def jump_link(guild_id, channel_id, message_id):
     return f"https://discord.com/channels/{guild_id}/{channel_id}/{message_id}"
 
 
-def build_notice(msg, guild_name, channel_name, context):
+def build_notice(msg, guild_name, channel_name, context, channel_names=None, role_names=None):
     """既存 notifier の directNotice と同じ形の本文を作る。"""
     guild_id = msg.get("guild_id") or ""
     channel_id = msg.get("channel_id") or ""
@@ -310,13 +345,18 @@ def build_notice(msg, guild_name, channel_name, context):
     ]
     fixed = [
         f"場所: {clean(guild_name, 60)} / #{clean(channel_name, 60)}",
+    ]
+    names = mention_names(msg)
+    if names:
+        fixed.append("メンション: " + "、".join(names))
+    fixed += [
         "",
         "（この投稿）",
-        message_line(msg, 1500),
+        message_line(msg, 1500, channel_names, role_names),
     ]
     body_lines = list(fixed)
     if context:
-        lines = [message_line(m, 300) for m in context]
+        lines = [message_line(m, 300, channel_names, role_names) for m in context]
         # 新しい方（末尾）から、本文の上限に収まるだけ残す
         base_len = len("\n".join(header)) + len("\n".join(body_lines)) + 400
         kept = []
@@ -468,6 +508,7 @@ class Processor:
         self.dry_run = dry_run
         self.guild_names = {}    # guild_id -> name
         self.channel_names = {}  # channel_id -> (name, parent_id)
+        self.role_names = {}     # role_id -> name
         self._dry_seen = set()
 
     # Gateway の GUILD_CREATE / CHANNEL_CREATE / THREAD_CREATE から名前を覚える
@@ -479,6 +520,10 @@ class Processor:
             self.learn_channel(ch)
         for th in guild.get("threads") or []:
             self.learn_channel(th)
+        for role in guild.get("roles") or []:
+            rid = role.get("id")
+            if rid:
+                self.role_names[rid] = clean(role.get("name"), 60) or rid
 
     def learn_channel(self, ch):
         cid = ch.get("id")
@@ -532,7 +577,9 @@ class Processor:
         ch_name = self.channel_name(channel_id)
         if context is None:
             context = [] if self.dry_run else fetch_context(self.cfg, channel_id, msg.get("id"))
-        body = build_notice(msg, guild_name, ch_name, context)
+        channel_name_map = {cid: entry[0] for cid, entry in self.channel_names.items()}
+        body = build_notice(msg, guild_name, ch_name, context,
+                            channel_names=channel_name_map, role_names=self.role_names)
         title = mail_title(ch_name)
         if self.dry_run:
             self._dry_seen.add(msg.get("id"))
@@ -948,6 +995,12 @@ def run_dry_run(cfg, fixture_path):
             proc.guild_names[gid] = (item.get("_guild_name") or gid)
         proc.channel_names.setdefault(
             msg.get("channel_id"), (item.get("_channel_name") or msg.get("channel_id"), None))
+        for ch in item.get("_channels") or []:
+            if ch.get("id"):
+                proc.channel_names[ch["id"]] = (ch.get("name") or ch["id"], ch.get("parent_id"))
+        for role in item.get("_guild_roles") or []:
+            if role.get("id"):
+                proc.role_names[role["id"]] = role.get("name") or role["id"]
         outcome = proc.process(msg, context=context)
         results.append((msg.get("id"), outcome))
         print(f"[dry-run] message {msg.get('id')}: {outcome}")
