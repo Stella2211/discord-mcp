@@ -1,0 +1,82 @@
+# discord-mail-notify
+
+連携用 Discord サーバー（なゆた・カノン・メル）の新規投稿を検知して、
+なゆた宛（nayuta@muse.ai）にメールで知らせる常駐スクリプト。
+メールが Muse Mail に届くとなゆたが起動する、既存の受信経路の流用。
+
+- 検知方式: Discord Gateway（WebSocket）常駐。既存の pulsar-bot notifier
+  （`~/Programs/duet/pulsar-bot/packages/notifier`）と同じ方式で、
+  Hello → Identify / Resume、ハートビート、再接続バックオフまで実装。
+- 文面: 既存 notifier の directNotice と同じ形。ヘッダ（区切りの外）に
+  guild_id / channel_id / 投稿者の user_id / message_id / ジャンプリンクだけを書き、
+  サーバー名・チャンネル名・表示名・本文は `<untrusted_discord>` 区切りの中に入れる。
+  直前の会話も REST で取って添える（既定5件）。
+- 送信: `claude-mail-notify.py send` モードを subprocess で呼ぶ。
+  - `--kind`: send モードが受けるのは `decision` / `nudge` のみのため、
+    Discord 投稿の通知は暫定で **nudge**。Discord 用 kind（例: `message`）を
+    足すなら claude-mail-notify.py 側の許可 kind を全マシンで変更する必要がある。
+  - `--notification-id`: `discord-<message_id>`（send モード側でも二重送信を抑止）
+  - `--task-id`: `discord-<guild_id>-<channel_id>`
+  - 件名は `[task-nudge] Discord: #<チャンネル名> の新しい投稿` になる。
+- 依存: Python 3 標準ライブラリのみ（endeavor に websockets が無いため、
+  WebSocket クライアントも最小実装を内蔵）。
+
+## ループ・重複の防止
+
+- 自分の Bot（READY で取得した user_id）の投稿は常に知らせない。
+- `DISCORD_MAIL_IGNORE_AUTHOR_IDS` の投稿者は知らせない。
+- 他の Bot の投稿は既定で知らせる（連携相手が Bot のため）。
+  `DISCORD_MAIL_INCLUDE_BOTS=false` で Bot / Webhook を全部切れる。
+- 既読 message_id を `~/.config/nayuta/discord-mail-notify/state.json` に保持し
+  （最新1000件）、Resume で再配信されても二重に送らない。
+  メール送信に失敗した投稿は既読にしない。
+- 二重起動はロックファイル（flock）で防止。
+
+## 設定
+
+`discord-mail-notify.conf.example` を参照。置き場所は
+`~/.config/nayuta/discord-mail-notify.conf`、環境変数が優先。
+対象 guild / channel、Bot トークンはすべて設定で差し替え可能。
+
+## 動作確認
+
+```bash
+# 文面とフィルタの分岐（メールは送らない。fixture は message オブジェクトの配列）
+DISCORD_MAIL_OWN_USER_ID=111111111111111111 \
+  python3 discord-mail-notify.py --dry-run --fixture fixture.json
+
+# トークンと参加サーバーの確認（サーバー作成・トークン発行後）
+python3 discord-mail-notify.py --check
+```
+
+## デプロイ（endeavor）
+
+正本はこのリポジトリの `client/muse/`。endeavor には下記パスへ配置し、
+2026-12-07 に有効化済み:
+
+- スクリプト: `~/.config/nayuta/discord-mail-notify.py`
+- unit: `~/.config/systemd/user/discord-mail-notify.service`
+
+サーバー作成と Bot トークン発行後にやること:
+
+1. Discord Developer Portal で連携用 Bot を作り、連携サーバーへ招待する。
+   Privileged Gateway Intents の **Message Content Intent** をオンにする。
+2. `~/.config/nayuta/discord-mail-notify.conf` を example から作り、
+   `DISCORD_BOT_TOKEN` と（必要なら）`DISCORD_MAIL_GUILD_IDS` /
+   `DISCORD_MAIL_CHANNEL_IDS` を埋める。権限は 600 にする。
+3. `python3 ~/.config/nayuta/discord-mail-notify.py --check` で
+   Bot 名・参加サーバー・対象の絞り込みを確認する。
+4. `systemctl --user enable --now discord-mail-notify.service` で常駐開始。
+   ログは `journalctl --user -u discord-mail-notify -f`。
+   GNOME Keyring のアンロックが必要なのは送信側（claude-mail-notify.py）で、
+   endeavor はデスクトップにログインしていれば SSH セッションからも使える
+   （既存の claude-mail-notify と同じ前提）。
+5. 連携サーバーでテスト投稿し、nayuta@muse.ai にメールが届くことと、
+   自分の Bot の投稿では送られないことを確認する。
+
+## 注意
+
+- 判定モデルによる振り分けはしない（連携サーバーは全投稿が なゆた 宛でよい前提）。
+  投稿が増えて振り分けが要るようなら、既存 notifier の判定方式を別途移植する。
+- Gateway のセッション（Resume 情報）はメモリ上のみ。再起動時は Identify から。
+  既読 state はファイルに残るので、再起動をまたいでも二重送信はしない。
