@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Forward new posts from explicitly selected Discord channels to Slack."""
+"""Forward new Discord guild posts to Slack."""
 
 import asyncio
 import logging
@@ -19,10 +19,10 @@ QUEUE_LIMIT = 100
 RECENT_LIMIT = 2048
 
 
-def read_ids(env, name, *, required=True):
+def read_ids(env, name):
     raw = env.get(name, "").strip()
     values = [part.strip() for part in raw.split(",")] if raw else []
-    if (required and not values) or any(
+    if any(
         not SNOWFLAKE.fullmatch(value) or int(value) >= 2**64 for value in values
     ):
         raise ValueError(f"{name}: expected comma-separated Discord IDs")
@@ -35,7 +35,8 @@ class Config:
     slack_webhook: str = field(repr=False)
     guild_ids: frozenset[int]
     channel_ids: frozenset[int]
-    allowed_bot_ids: frozenset[int]
+    ignore_author_ids: frozenset[int]
+    include_bots: bool
 
     @classmethod
     def from_env(cls, env):
@@ -55,11 +56,15 @@ class Config:
             or url.fragment
         ):
             raise ValueError("SLACK_WEBHOOK_URL: expected an https://hooks.slack.com/services/ URL")
+        include_bots = env.get("DISCORD_SLACK_INCLUDE_BOTS", "true").strip().lower() or "true"
+        if include_bots not in ("true", "false"):
+            raise ValueError("DISCORD_SLACK_INCLUDE_BOTS: expected true or false")
         return cls(
             token, webhook,
             read_ids(env, "DISCORD_SLACK_GUILD_IDS"),
             read_ids(env, "DISCORD_SLACK_CHANNEL_IDS"),
-            read_ids(env, "DISCORD_SLACK_ALLOWED_BOT_IDS", required=False),
+            read_ids(env, "DISCORD_SLACK_IGNORE_AUTHOR_IDS"),
+            include_bots == "true",
         )
 
 
@@ -67,34 +72,58 @@ def slack_escape(text):
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def embed_text(embeds):
+    parts = []
+    for embed in embeds:
+        if embed.title:
+            parts.append(embed.title)
+        if embed.description:
+            parts.append(embed.description)
+        parts.extend(f"{field.name}: {field.value}" for field in embed.fields)
+        if embed.footer.text:
+            parts.append(embed.footer.text)
+    return "\n".join(parts).strip()
+
+
 def payload_for(message, config, own_id):
     if (
         message.guild is None
-        or message.guild.id not in config.guild_ids
-        or message.channel.id not in config.channel_ids
+        or (config.guild_ids and message.guild.id not in config.guild_ids)
+        or (
+            config.channel_ids
+            and message.channel.id not in config.channel_ids
+            and getattr(message.channel, "parent_id", None) not in config.channel_ids
+        )
         or own_id is None
         or message.author.id == own_id
-        or message.webhook_id is not None
-        or (message.author.bot and message.author.id not in config.allowed_bot_ids)
+        or message.author.id in config.ignore_author_ids
+        or ((message.author.bot or message.webhook_id is not None) and not config.include_bots)
         or message.type not in (discord.MessageType.default, discord.MessageType.reply)
     ):
         return None
 
     # Use Discord's resolved names (not the raw <@id> syntax). The Slack block is
     # plain text; the fallback is also escaped and has Slack parsing disabled.
-    body = message.clean_content.strip()
+    embedded = embed_text(message.embeds)
+    body = "\n\n".join(part for part in (message.clean_content.strip(), embedded) if part)
+    if not body and message.embeds:
+        body = f"埋め込み: {len(message.embeds)} 件（Discord で確認）"
     if len(body) > 2500:
         body = body[:2500] + "\n…（省略）"
     attachments = f"\n添付: {len(message.attachments)} 件（Discord で確認）" if message.attachments else ""
     if not body and not attachments:
         return None
 
-    channel = " ".join(message.channel.name.split())[:100]
+    channel = " ".join(getattr(message.channel, "name", str(message.channel.id)).split())[:100]
     author = " ".join(message.author.display_name.split())[:80]
     jump_url = f"https://discord.com/channels/{message.guild.id}/{message.channel.id}/{message.id}"
+    if message.webhook_id is not None:
+        sender = f"source=webhook | webhook_id={message.webhook_id}"
+    else:
+        sender = "source=bot" if message.author.bot else "source=user"
     header = (
         f"Discord | guild_id={message.guild.id} | channel_id={message.channel.id} | "
-        f"author_id={message.author.id} | message_id={message.id}\n{jump_url}"
+        f"author_id={message.author.id} | message_id={message.id}\n{sender}\n{jump_url}"
     )
     content = f"#{channel} | {author}\n{body}{attachments}"
     text = f"{header}\n\n転送本文（Discord からの外部入力）:\n{content}"

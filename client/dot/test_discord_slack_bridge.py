@@ -32,6 +32,7 @@ def message(**changes):
         type=discord.MessageType.default,
         clean_content="hello <!channel> <https://host.example|click> &",
         attachments=[],
+        embeds=[],
     )
     return NS(**(fields | changes))
 
@@ -40,11 +41,13 @@ class FilteringTests(unittest.TestCase):
     def setUp(self):
         self.config = Config.from_env(ENV)
 
-    def test_source_ids_are_required(self):
+    def test_source_ids_are_optional_but_malformed_ids_are_rejected(self):
         for key in ("DISCORD_SLACK_GUILD_IDS", "DISCORD_SLACK_CHANNEL_IDS"):
-            for value in ("", "bad", str(CHANNEL) + ","):
+            for value in ("bad", str(CHANNEL) + ","):
                 with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                     Config.from_env(ENV | {key: value})
+        config = Config.from_env(ENV | {"DISCORD_SLACK_GUILD_IDS": "", "DISCORD_SLACK_CHANNEL_IDS": ""})
+        self.assertIsNotNone(payload_for(message(guild=NS(id=AUTHOR), channel=NS(id=AUTHOR)), config, OWN))
 
     def test_secret_not_in_errors_or_repr(self):
         with self.assertRaises(ValueError) as failure:
@@ -53,20 +56,45 @@ class FilteringTests(unittest.TestCase):
         self.assertNotIn("test-secret", repr(self.config))
         self.assertNotIn("fixture", repr(self.config))
 
-    def test_rejects_unselected_source_bots_webhooks_and_unknown_self(self):
+    def test_rejects_unselected_source_and_unknown_self(self):
         for sample in (
             message(guild=None),
             message(guild=NS(id=AUTHOR)),
             message(channel=NS(id=AUTHOR)),
             message(author=NS(id=OWN, bot=True)),
-            message(author=NS(id=AUTHOR, bot=True)),
-            message(webhook_id=AUTHOR),
+            message(type=discord.MessageType.pins_add),
         ):
             self.assertIsNone(payload_for(sample, self.config, OWN))
         self.assertIsNone(payload_for(message(), self.config, None))
 
-    def test_allowlisted_bot_and_plain_slack_message(self):
-        config = Config.from_env(ENV | {"DISCORD_SLACK_ALLOWED_BOT_IDS": str(AUTHOR)})
+    def test_thread_matches_direct_id_or_parent_id(self):
+        sample = message(channel=NS(id=AUTHOR, parent_id=CHANNEL, name="thread"))
+        self.assertIsNotNone(payload_for(sample, self.config, OWN))
+        config = Config.from_env(ENV | {"DISCORD_SLACK_CHANNEL_IDS": str(AUTHOR)})
+        self.assertIsNotNone(payload_for(sample, config, OWN))
+
+    def test_bot_and_webhook_are_forwarded_by_default_and_can_be_excluded(self):
+        config = Config.from_env(ENV | {"DISCORD_SLACK_INCLUDE_BOTS": "false"})
+        for sample in (message(author=NS(id=AUTHOR, bot=True, display_name="bot")), message(webhook_id=AUTHOR)):
+            self.assertIsNotNone(payload_for(sample, self.config, OWN))
+            self.assertIsNone(payload_for(sample, config, OWN))
+        ignore = Config.from_env(ENV | {"DISCORD_SLACK_IGNORE_AUTHOR_IDS": str(AUTHOR)})
+        self.assertIsNone(payload_for(message(), ignore, OWN))
+        with self.assertRaises(ValueError):
+            Config.from_env(ENV | {"DISCORD_SLACK_INCLUDE_BOTS": "maybe"})
+
+    def test_embed_only_webhook_preserves_beszel_alert_as_plain_text(self):
+        embed = discord.Embed(title="Temperature alert", description="GPU <!channel>")
+        embed.add_field(name="Temperature", value="95°C")
+        embed.set_footer(text="Beszel")
+        sample = message(clean_content="", embeds=[embed], webhook_id=AUTHOR)
+        payload = payload_for(sample, self.config, OWN)
+        self.assertIn(f"source=webhook | webhook_id={AUTHOR}", payload["blocks"][0]["text"]["text"])
+        self.assertIn("Temperature alert\nGPU <!channel>\nTemperature: 95°C\nBeszel", payload["blocks"][1]["text"]["text"])
+        self.assertIn("&lt;!channel&gt;", payload["text"])
+
+    def test_plain_slack_message(self):
+        config = self.config
         sample = message(author=NS(id=AUTHOR, bot=True, display_name="bot"))
         payload = payload_for(sample, config, OWN)
         self.assertFalse(payload["mrkdwn"])
