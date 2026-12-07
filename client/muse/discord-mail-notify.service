@@ -1,0 +1,14 @@
+[Unit]
+Description=Discord mail notifier for Nayuta (agent link server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/marimo/.config/nayuta/discord-mail-notify.py
+EnvironmentFile=-/home/marimo/.config/nayuta/discord-mail-notify.conf
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

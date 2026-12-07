@@ -1,0 +1,28 @@
+# discord-mail-notify の設定例。このファイルを
+# ~/.config/nayuta/discord-mail-notify.conf にコピーして埋める。
+# 環境変数で同じ名前を指定した場合はそちらが優先。
+# systemd の EnvironmentFile としても読める書式（KEY=VALUE のみ）。
+
+# ---- Discord ----
+# Developer Portal の Bot ページで発行したトークン（連携サーバー用 Bot のもの）
+DISCORD_BOT_TOKEN=
+# 対象サーバーID（カンマ区切り）。空なら Bot が入っている全サーバー
+DISCORD_MAIL_GUILD_IDS=
+# 対象チャンネルID（カンマ区切り）。空なら全チャンネル。スレッドは親チャンネルで一致
+DISCORD_MAIL_CHANNEL_IDS=
+# 知らせない投稿者の user_id（カンマ区切り）
+DISCORD_MAIL_IGNORE_AUTHOR_IDS=
+# 他の Bot の投稿も知らせるか。連携相手（カノン・メル）が Bot なので通常は true。
+# 自分の Bot の投稿は常に知らせない
+DISCORD_MAIL_INCLUDE_BOTS=true
+# 通知に添える直前の会話の件数（0〜20）
+DISCORD_MAIL_CONTEXT_MESSAGES=5
+
+# ---- メール送信 ----
+# claude-mail-notify.py の send モードの --kind。受け付けは decision / nudge のみで、
+# Discord 投稿の通知は暫定 nudge
+DISCORD_MAIL_KIND=nudge
+# CLAUDE_MAIL_NOTIFY_PATH=/home/marimo/.config/nayuta/claude-mail-notify.py
+
+# debug にすると、知らせなかった理由（self / channel など。本文は出さない）もログに出る
+LOG_LEVEL=info
