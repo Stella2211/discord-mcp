@@ -9,6 +9,14 @@
         "typescript": "7.0.2",
       },
     },
+    "client/duet": {
+      "name": "@discord-mcp/notifier",
+      "dependencies": {
+        "@anthropic-ai/sdk": "1.8.0",
+        "@discord-mcp/discord": "workspace:*",
+        "zod": "4.6.7",
+      },
+    },
     "packages/discord": {
       "name": "@discord-mcp/discord",
     },
@@ -23,14 +31,6 @@
       },
       "devDependencies": {
         "wrangler": "4.160.0",
-      },
-    },
-    "packages/notifier": {
-      "name": "@discord-mcp/notifier",
-      "dependencies": {
-        "@anthropic-ai/sdk": "1.8.0",
-        "@discord-mcp/discord": "workspace:*",
-        "zod": "4.6.7",
       },
     },
   },
@@ -109,7 +109,7 @@
 
     "@discord-mcp/mcp": ["@discord-mcp/mcp@workspace:packages/mcp"],
 
-    "@discord-mcp/notifier": ["@discord-mcp/notifier@workspace:packages/notifier"],
+    "@discord-mcp/notifier": ["@discord-mcp/notifier@workspace:client/duet"],
 
     "@emnapi/core": ["@emnapi/core@2.0.0-beta.2", "", { "dependencies": { "@emnapi/wasi-threads": "2.2.0", "tslib": "^2.4.0" } }, "sha512-MzCVoWtcg4Pm2B3je5mMvYMvj3MmBKw+fU7vbsJc9/iT8ip6/eYIHo/Dsm/mr+wsHB6SEyJDuxB09Yy6r/8+4A=="],
 

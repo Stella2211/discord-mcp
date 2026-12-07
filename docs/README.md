@@ -2,7 +2,7 @@
 
 discord-mcp は、1つの Discord Bot（1つのトークン）を2か所から使うための仕組みです。
 
-- 通知Bot（`packages/notifier`）：常駐PCで動き、Gateway で新しい投稿を受けて、自分に関係がある投稿を Claude Duet に知らせる。
+- 通知Bot（`client/duet`）：常駐PCで動き、Gateway で新しい投稿を受けて、自分に関係がある投稿を Claude Duet に知らせる。
 - Discord MCP（`packages/mcp`）：Cloudflare Workers + Cloudflare Access で動くリモートMCPサーバー。claude.ai から Discord を読んだり投稿したりする。
 
 全体の構成は [architecture.md](./architecture.md)。

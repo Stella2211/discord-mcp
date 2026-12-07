@@ -4,8 +4,8 @@
 なゆた宛（nayuta@muse.ai）にメールで知らせる常駐スクリプト。
 メールが Muse Mail に届くとなゆたが起動する、既存の受信経路の流用。
 
-- 検知方式: Discord Gateway（WebSocket）常駐。既存の pulsar-bot notifier
-  （`~/Programs/duet/pulsar-bot/packages/notifier`）と同じ方式で、
+- 検知方式: Discord Gateway（WebSocket）常駐。カノン用の通知Bot
+  （このリポジトリの `client/duet/`）と同じ方式で、
   Hello → Identify / Resume、ハートビート、再接続バックオフまで実装。
 - 文面: 既存 notifier の directNotice と同じ形。ヘッダ（区切りの外）に
   guild_id / channel_id / 投稿者の user_id / message_id / ジャンプリンクだけを書き、

@@ -7,7 +7,7 @@ body:
     attributes:
       label: Component / 対象
       options:
-        - Notifier bot (packages/notifier) / 通知Bot
+        - Notifier bot (client/duet) / 通知Bot
         - MCP Worker (packages/mcp)
         - Shared code (packages/discord) / 共通部品
         - Cloudflare Access setup / Cloudflare Access の設定
