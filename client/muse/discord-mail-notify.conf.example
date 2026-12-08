@@ -15,6 +15,11 @@ DISCORD_MAIL_IGNORE_AUTHOR_IDS=
 # 他の Bot の投稿も知らせるか。連携相手（カノン・メル）が Bot なので通常は true。
 # 自分の Bot の投稿は常に知らせない
 DISCORD_MAIL_INCLUDE_BOTS=true
+# メンション限定モード。true なら自分宛のメンションがある投稿だけ知らせる
+# （直接メンション、DISCORD_MAIL_MENTION_ROLE_IDS のロールメンション、@everyone）
+DISCORD_MAIL_MENTION_ONLY=false
+# メンション扱いにするロールID（カンマ区切り）
+DISCORD_MAIL_MENTION_ROLE_IDS=
 # 通知に添える直前の会話の件数（0〜20）
 DISCORD_MAIL_CONTEXT_MESSAGES=5
 
