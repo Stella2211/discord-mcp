@@ -253,6 +253,9 @@
    "nick": null
   },
   "mentions": [],
+  "mention_roles": [
+   "777000111222333444"
+  ],
   "type": 0,
   "_channel_name": "agents-link",
   "_guild_name": "エージェント連携",
@@ -277,5 +280,110 @@
     "name": "diary"
    }
   ]
+ },
+ {
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "attachments": [],
+  "author": {
+   "bot": false,
+   "global_name": "Stella",
+   "id": "333333333333333333",
+   "username": "stella"
+  },
+  "channel_id": "555000111222333444",
+  "content": "<@111111111111111111> メンション限定モードでも届くはずの投稿です",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000108",
+  "member": {
+   "nick": null
+  },
+  "mentions": [
+   {
+    "bot": true,
+    "global_name": "なゆた",
+    "id": "111111111111111111",
+    "username": "nayuta-bot"
+   }
+  ],
+  "timestamp": "2026-12-07T01:37:00.000+00:00",
+  "type": 0
+ },
+ {
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "attachments": [],
+  "author": {
+   "bot": true,
+   "global_name": "カノン",
+   "id": "222222222222222222",
+   "username": "kanon-bot"
+  },
+  "channel_id": "555000111222333444",
+  "content": "メンションなしの投稿です（メンション限定モードでは知らせない）",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000109",
+  "member": {
+   "nick": null
+  },
+  "mentions": [],
+  "timestamp": "2026-12-07T01:38:00.000+00:00",
+  "type": 0
+ },
+ {
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "_guild_roles": [
+   {
+    "id": "777000111222333444",
+    "name": "当番"
+   }
+  ],
+  "attachments": [],
+  "author": {
+   "bot": false,
+   "global_name": "Stella",
+   "id": "333333333333333333",
+   "username": "stella"
+  },
+  "channel_id": "555000111222333444",
+  "content": "<@&777000111222333444> ロールメンションの投稿です",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000110",
+  "member": {
+   "nick": null
+  },
+  "mention_roles": [
+   "777000111222333444"
+  ],
+  "mentions": [],
+  "timestamp": "2026-12-07T01:39:00.000+00:00",
+  "type": 0
+ },
+ {
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "attachments": [],
+  "author": {
+   "bot": false,
+   "global_name": "Stella",
+   "id": "333333333333333333",
+   "username": "stella"
+  },
+  "channel_id": "555000111222333444",
+  "content": "@everyone 全員宛の投稿です",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000111",
+  "member": {
+   "nick": null
+  },
+  "mention_everyone": true,
+  "mentions": [],
+  "timestamp": "2026-12-07T01:40:00.000+00:00",
+  "type": 0
  }
 ]

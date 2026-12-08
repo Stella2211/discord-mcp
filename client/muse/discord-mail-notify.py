@@ -19,6 +19,10 @@
 #   DISCORD_MAIL_IGNORE_AUTHOR_IDS 知らせない投稿者の user_id（カンマ区切り）
 #   DISCORD_MAIL_INCLUDE_BOTS    他の Bot の投稿も知らせるか（既定 true。
 #                                連携相手が Bot なので既定は知らせる。自分の Bot は常に対象外）
+#   DISCORD_MAIL_MENTION_ONLY    true なら自分宛のメンションがある投稿だけ知らせる
+#                                （既定 false。対象は直接メンション、下記ロールの
+#                                メンション、@everyone）
+#   DISCORD_MAIL_MENTION_ROLE_IDS メンション扱いにするロールID（カンマ区切り）
 #   DISCORD_MAIL_OWN_USER_ID     自分の Bot の user_id（通常は READY で自動取得。dry-run 用）
 #   DISCORD_MAIL_CONTEXT_MESSAGES 通知に添える直前の会話の件数（既定 5、0 で無し）
 #   DISCORD_MAIL_KIND            send モードの --kind（既定 nudge。下記注記参照）
@@ -114,6 +118,8 @@ class Config:
         self.channel_ids = _id_set(get("DISCORD_MAIL_CHANNEL_IDS"))
         self.ignore_author_ids = _id_set(get("DISCORD_MAIL_IGNORE_AUTHOR_IDS"))
         self.include_bots = _bool(get("DISCORD_MAIL_INCLUDE_BOTS"), True)
+        self.mention_only = _bool(get("DISCORD_MAIL_MENTION_ONLY"), False)
+        self.mention_role_ids = _id_set(get("DISCORD_MAIL_MENTION_ROLE_IDS"))
         self.own_user_id = get("DISCORD_MAIL_OWN_USER_ID")
         try:
             self.context_messages = max(0, min(20, int(get("DISCORD_MAIL_CONTEXT_MESSAGES", "5"))))
@@ -538,6 +544,20 @@ class Processor:
         entry = self.channel_names.get(channel_id)
         return entry[1] if entry else None
 
+    def _mentions_me(self, msg):
+        """メンション限定モード用：自分宛のメンションがあるかを返す。"""
+        cfg = self.cfg
+        if msg.get("mention_everyone"):
+            return True
+        if cfg.own_user_id:
+            for user in msg.get("mentions") or []:
+                if (user or {}).get("id") == cfg.own_user_id:
+                    return True
+        if cfg.mention_role_ids and \
+                cfg.mention_role_ids & set(msg.get("mention_roles") or []):
+            return True
+        return False
+
     def filter_reason(self, msg):
         """知らせない理由を返す。知らせる場合は None。"""
         cfg = self.cfg
@@ -560,6 +580,8 @@ class Processor:
             return "ignored-author"
         if (author.get("bot") or msg.get("webhook_id")) and not cfg.include_bots:
             return "bot"
+        if cfg.mention_only and not self._mentions_me(msg):
+            return "no-mention"
         if self.dry_run:
             if msg.get("id") in self._dry_seen:
                 return "duplicate"
