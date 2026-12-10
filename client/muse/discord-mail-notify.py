@@ -23,6 +23,9 @@
 #                                （既定 false。対象は直接メンション、下記ロールの
 #                                メンション、@everyone）
 #   DISCORD_MAIL_MENTION_ROLE_IDS メンション扱いにするロールID（カンマ区切り）
+#   DISCORD_MAIL_NOTIFY_ON_REPLY_TO_ME
+#                                true なら自分の投稿への返信も知らせる（既定 false。
+#                                メンション限定モード時はメンションとの OR 条件になる）
 #   DISCORD_MAIL_OWN_USER_ID     自分の Bot の user_id（通常は READY で自動取得。dry-run 用）
 #   DISCORD_MAIL_CONTEXT_MESSAGES 通知に添える直前の会話の件数（既定 5、0 で無し）
 #   DISCORD_MAIL_KIND            send モードの --kind（既定 nudge。下記注記参照）
@@ -120,6 +123,7 @@ class Config:
         self.include_bots = _bool(get("DISCORD_MAIL_INCLUDE_BOTS"), True)
         self.mention_only = _bool(get("DISCORD_MAIL_MENTION_ONLY"), False)
         self.mention_role_ids = _id_set(get("DISCORD_MAIL_MENTION_ROLE_IDS"))
+        self.notify_on_reply = _bool(get("DISCORD_MAIL_NOTIFY_ON_REPLY_TO_ME"), False)
         self.own_user_id = get("DISCORD_MAIL_OWN_USER_ID")
         try:
             self.context_messages = max(0, min(20, int(get("DISCORD_MAIL_CONTEXT_MESSAGES", "5"))))
@@ -516,6 +520,7 @@ class Processor:
         self.channel_names = {}  # channel_id -> (name, parent_id)
         self.role_names = {}     # role_id -> name
         self._dry_seen = set()
+        self._ref_author_cache = {}  # message_id -> 返信先の投稿者 user_id（REST で引いた分）
 
     # Gateway の GUILD_CREATE / CHANNEL_CREATE / THREAD_CREATE から名前を覚える
     def learn_guild(self, guild):
@@ -558,6 +563,35 @@ class Processor:
             return True
         return False
 
+    def _is_reply_to_me(self, msg):
+        """自分の投稿への返信かどうかを返す。
+
+        Gateway の payload に referenced_message が入っていればその投稿者で
+        判定する。message_reference だけの場合は REST で返信先を引く
+        （dry-run では引かない）。
+        """
+        cfg = self.cfg
+        if not cfg.own_user_id:
+            return False
+        ref = msg.get("referenced_message")
+        if ref:
+            return (ref.get("author") or {}).get("id") == cfg.own_user_id
+        reference = msg.get("message_reference") or {}
+        ref_id = reference.get("message_id")
+        if not ref_id or self.dry_run:
+            return False
+        author_id = self._ref_author_cache.get(ref_id)
+        if author_id is None:
+            channel_id = reference.get("channel_id") or msg.get("channel_id") or ""
+            try:
+                fetched = rest_get(cfg, f"/channels/{channel_id}/messages/{ref_id}")
+            except Exception as e:
+                debug(f"referenced message fetch failed: {e}")
+                return False
+            author_id = (fetched.get("author") or {}).get("id") or ""
+            self._ref_author_cache[ref_id] = author_id
+        return author_id == cfg.own_user_id
+
     def filter_reason(self, msg):
         """知らせない理由を返す。知らせる場合は None。"""
         cfg = self.cfg
@@ -581,7 +615,8 @@ class Processor:
         if (author.get("bot") or msg.get("webhook_id")) and not cfg.include_bots:
             return "bot"
         if cfg.mention_only and not self._mentions_me(msg):
-            return "no-mention"
+            if not (cfg.notify_on_reply and self._is_reply_to_me(msg)):
+                return "no-mention"
         if self.dry_run:
             if msg.get("id") in self._dry_seen:
                 return "duplicate"
