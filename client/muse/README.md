@@ -31,6 +31,12 @@
 - `DISCORD_MAIL_IGNORE_AUTHOR_IDS` の投稿者は知らせない。
 - 他の Bot の投稿は既定で知らせる（連携相手が Bot のため）。
   `DISCORD_MAIL_INCLUDE_BOTS=false` で Bot / Webhook を全部切れる。
+- メンション限定モード（`DISCORD_MAIL_MENTION_ONLY=true`）では、自分宛の
+  メンション（直接メンション、指定ロールのメンション、`@everyone`）がある
+  投稿だけ知らせる。`DISCORD_MAIL_NOTIFY_ON_REPLY_TO_ME=true` を併用すると、
+  自分の投稿への返信（メンション無しでも）も知らせる（OR 条件）。
+  返信先の判定は payload の `referenced_message` の投稿者を優先し、
+  それが無い場合は `message_reference` から REST で引く。
 - 既読 message_id を `~/.config/nayuta/discord-mail-notify/state.json` に保持し
   （最新1000件）、Resume で再配信されても二重に送らない。
   メール送信に失敗した投稿は既読にしない。
