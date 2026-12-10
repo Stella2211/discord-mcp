@@ -20,6 +20,9 @@ DISCORD_MAIL_INCLUDE_BOTS=true
 DISCORD_MAIL_MENTION_ONLY=false
 # メンション扱いにするロールID（カンマ区切り）
 DISCORD_MAIL_MENTION_ROLE_IDS=
+# 自分の投稿への返信も知らせるか。メンション限定モードと併用すると OR 条件
+# （自分宛メンションがあるか、自分の投稿への返信なら知らせる）
+DISCORD_MAIL_NOTIFY_ON_REPLY_TO_ME=false
 # 通知に添える直前の会話の件数（0〜20）
 DISCORD_MAIL_CONTEXT_MESSAGES=5
 
