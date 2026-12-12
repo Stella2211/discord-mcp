@@ -2,11 +2,14 @@
 """Forward new Discord guild posts to Slack."""
 
 import asyncio
+import json
 import logging
 import os
 import re
 from collections import deque
 from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Mapping
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -17,6 +20,7 @@ SNOWFLAKE = re.compile(r"[1-9][0-9]{16,19}")
 WEBHOOK_PATH = re.compile(r"/services/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+")
 SLACK_CHANNEL_ID = re.compile(r"[CG][A-Z0-9]+")
 SLACK_POST_MESSAGE_URL = "https://slack.com/api/chat.postMessage"
+GUILD_CHANNELS_ENV = "DISCORD_SLACK_GUILD_CHANNELS"
 QUEUE_LIMIT = 100
 RECENT_LIMIT = 2048
 
@@ -31,6 +35,31 @@ def read_ids(env, name):
     return frozenset(map(int, values))
 
 
+def read_guild_channels(raw):
+    if not raw:
+        return {}
+
+    def unique_keys(pairs):
+        values = dict(pairs)
+        if len(values) != len(pairs):
+            raise ValueError
+        return values
+
+    try:
+        routes = json.loads(raw, object_pairs_hook=unique_keys)
+    except (ValueError, RecursionError):
+        raise ValueError(f"{GUILD_CHANNELS_ENV}: expected a JSON object with unique Discord guild IDs") from None
+    if not isinstance(routes, dict) or not routes or any(
+        not SNOWFLAKE.fullmatch(guild_id) or int(guild_id) >= 2**64
+        or not isinstance(channel, str) or not SLACK_CHANNEL_ID.fullmatch(channel)
+        for guild_id, channel in routes.items()
+    ):
+        raise ValueError(f"{GUILD_CHANNELS_ENV}: expected at least one Discord guild ID mapped to a Slack channel ID")
+    if len(set(routes.values())) != len(routes):
+        raise ValueError(f"{GUILD_CHANNELS_ENV}: each guild must use a distinct Slack channel")
+    return {int(guild_id): channel for guild_id, channel in routes.items()}
+
+
 @dataclass(frozen=True)
 class Config:
     discord_token: str = field(repr=False)
@@ -41,6 +70,7 @@ class Config:
     include_bots: bool
     slack_bot_token: str = field(repr=False, default="")
     slack_channel_id: str = ""
+    guild_channels: Mapping[int, str] = field(default_factory=dict)
 
     @classmethod
     def from_env(cls, env):
@@ -50,12 +80,20 @@ class Config:
         webhook = env.get("SLACK_WEBHOOK_URL", "").strip()
         slack_bot_token = env.get("SLACK_BOT_TOKEN", "").strip()
         slack_channel_id = env.get("SLACK_CHANNEL_ID", "").strip()
-        if slack_bot_token or slack_channel_id:
+        guild_channels = read_guild_channels(env.get(GUILD_CHANNELS_ENV, "").strip())
+        guild_ids = read_ids(env, "DISCORD_SLACK_GUILD_IDS")
+        if guild_channels:
+            if webhook or slack_channel_id:
+                raise ValueError(f"{GUILD_CHANNELS_ENV}: leave SLACK_WEBHOOK_URL and SLACK_CHANNEL_ID empty")
+            if guild_ids and guild_ids != guild_channels.keys():
+                raise ValueError(f"{GUILD_CHANNELS_ENV}: must match DISCORD_SLACK_GUILD_IDS when both are set")
+            guild_ids = frozenset(guild_channels)
+        if slack_bot_token or slack_channel_id or guild_channels:
             if webhook:
                 raise ValueError("Choose either Slack Bot Token + channel or Incoming Webhook, not both")
             if not re.fullmatch(r"xoxb-[A-Za-z0-9-]+", slack_bot_token):
                 raise ValueError("SLACK_BOT_TOKEN: expected a Slack Bot User OAuth Token (xoxb-)")
-            if not SLACK_CHANNEL_ID.fullmatch(slack_channel_id):
+            if not guild_channels and not SLACK_CHANNEL_ID.fullmatch(slack_channel_id):
                 raise ValueError("SLACK_CHANNEL_ID: expected a Slack channel ID")
         else:
             try:
@@ -75,11 +113,11 @@ class Config:
             raise ValueError("DISCORD_SLACK_INCLUDE_BOTS: expected true or false")
         return cls(
             token, webhook,
-            read_ids(env, "DISCORD_SLACK_GUILD_IDS"),
+            guild_ids,
             read_ids(env, "DISCORD_SLACK_CHANNEL_IDS"),
             read_ids(env, "DISCORD_SLACK_IGNORE_AUTHOR_IDS"),
             include_bots == "true",
-            slack_bot_token, slack_channel_id,
+            slack_bot_token, slack_channel_id, MappingProxyType(guild_channels),
         )
 
 
@@ -155,12 +193,18 @@ def payload_for(message, config, own_id):
     }
 
 
-async def post_slack(session, config, payload):
+async def post_slack(session, config, payload, *, guild_id=None):
+    if config.guild_channels:
+        channel_id = config.guild_channels.get(guild_id)
+        if channel_id is None:
+            return False
+    else:
+        channel_id = config.slack_channel_id
     if config.slack_bot_token:
         url = SLACK_POST_MESSAGE_URL
         request = {
             "headers": {"Authorization": f"Bearer {config.slack_bot_token}"},
-            "json": {**payload, "channel": config.slack_channel_id},
+            "json": {**payload, "channel": channel_id},
         }
     else:
         url = config.slack_webhook
@@ -244,7 +288,7 @@ class Bridge(discord.Client):
         if payload is None:
             return
         try:
-            self.queue.put_nowait((message.id, payload))
+            self.queue.put_nowait((message.id, message.guild.id, payload))
         except asyncio.QueueFull:
             LOG.warning("Slack delivery queue full; dropping Discord post %s", message.id)
             return
@@ -252,9 +296,9 @@ class Bridge(discord.Client):
 
     async def deliver(self):
         while True:
-            message_id, payload = await self.queue.get()
+            message_id, guild_id, payload = await self.queue.get()
             try:
-                if await post_slack(self.session, self.config, payload):
+                if await post_slack(self.session, self.config, payload, guild_id=guild_id):
                     self.recent.add(message_id)
                     self.order.append(message_id)
                     if len(self.order) > RECENT_LIMIT:
