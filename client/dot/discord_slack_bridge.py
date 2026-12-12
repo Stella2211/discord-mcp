@@ -252,13 +252,15 @@ async def post_slack(session, config, payload, *, guild_id=None):
 
 
 class Bridge(discord.Client):
-    def __init__(self, config):
+    def __init__(self, config, events_config=None):
         intents = discord.Intents.none()
         intents.guilds = True
         intents.guild_messages = True
         intents.message_content = True
         super().__init__(intents=intents)
         self.config = config
+        self.events_config = events_config
+        self.events = None
         self.queue = asyncio.Queue(maxsize=QUEUE_LIMIT)
         self.pending = set()
         self.recent = set()
@@ -268,12 +270,17 @@ class Bridge(discord.Client):
 
     async def setup_hook(self):
         self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10))
+        if self.events_config:
+            from mcp_events_relay import McpPublisher
+            self.events = McpPublisher(self.events_config)
         self.sender = asyncio.create_task(self.deliver())
 
     async def close(self):
         if self.sender is not None:
             self.sender.cancel()
             await asyncio.gather(self.sender, return_exceptions=True)
+        if self.events is not None:
+            await self.events.close()
         if self.session is not None:
             await self.session.close()
         await super().close()
@@ -287,8 +294,12 @@ class Bridge(discord.Client):
         payload = payload_for(message, self.config, self.user.id if self.user else None)
         if payload is None:
             return
+        metadata = None
+        if self.events_config and message.guild.id in self.events_config.guilds:
+            from mcp_events_relay import event_metadata
+            metadata = event_metadata(message)
         try:
-            self.queue.put_nowait((message.id, message.guild.id, payload))
+            self.queue.put_nowait((message.id, message.guild.id, payload, metadata))
         except asyncio.QueueFull:
             LOG.warning("Slack delivery queue full; dropping Discord post %s", message.id)
             return
@@ -296,9 +307,11 @@ class Bridge(discord.Client):
 
     async def deliver(self):
         while True:
-            message_id, guild_id, payload = await self.queue.get()
+            message_id, guild_id, payload, metadata = await self.queue.get()
             try:
-                if await post_slack(self.session, self.config, payload, guild_id=guild_id):
+                accepted = await self.events.publish(metadata) if self.events and metadata else False
+                replace = self.events_config and self.events_config.mode == "replace"
+                if (replace and accepted) or await post_slack(self.session, self.config, payload, guild_id=guild_id):
                     self.recent.add(message_id)
                     self.order.append(message_id)
                     if len(self.order) > RECENT_LIMIT:
@@ -314,7 +327,13 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     try:
         config = Config.from_env(os.environ)
-        Bridge(config).run(config.discord_token, log_handler=None)
+        events = None
+        if os.environ.get("DISCORD_MCP_EVENTS_MODE", "off").strip() != "off":
+            from mcp_events_relay import EventsConfig
+            events = EventsConfig.from_env(os.environ)
+            if not events.guilds.issubset(config.guild_ids):
+                raise ValueError("MCP Events guilds must be scoped to the existing Discord gateway guild filter")
+        Bridge(config, events).run(config.discord_token, log_handler=None)
     except ValueError as exc:
         LOG.error("%s", exc)
         return 2
