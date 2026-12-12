@@ -7,14 +7,13 @@
 - 検知方式: Discord Gateway（WebSocket）常駐。カノン用の通知Bot
   （このリポジトリの `client/duet/`）と同じ方式で、
   Hello → Identify / Resume、ハートビート、再接続バックオフまで実装。
-- 文面: 既存 notifier の directNotice と同じ形。ヘッダ（区切りの外）に
-  guild_id / channel_id / 投稿者の user_id / message_id / ジャンプリンクだけを書き、
-  サーバー名・チャンネル名・表示名・本文は `<untrusted_discord>` 区切りの中に入れる。
-  直前の会話も REST で取って添える（既定5件）。
+- 文面: 見出し1行＋「投稿者: 本文」だけの最小形式。
+  `Discordの<サーバー名>(<サーバーID>) | #<チャンネル名>(<チャンネルID>) に新しい投稿がありました：`
+  の次行に `<表示名>: <本文>` を書く。メタデータ行・直前の会話・ジャンプリンクは
+  付けない（2026-12-13 に stella の指定で簡素化）。
   本文中のユーザーメンション（`<@id>` / `<@!id>`）は payload の mentions から
-  表示名（`@名前`）に置き換え、メンション先がある場合は「メンション: 名前、…」の
-  1行も添える。ロール（`<@&id>`）とチャンネル（`<#id>`）は GUILD_CREATE で覚えた
-  名前で解決できる場合のみ置き換える。
+  表示名（`@名前`）に置き換える。ロール（`<@&id>`）とチャンネル（`<#id>`）は
+  GUILD_CREATE で覚えた名前で解決できる場合のみ置き換える。
 - 送信: `claude-mail-notify.py send` モードを subprocess で呼ぶ。
   - `--kind`: send モードが受けるのは `decision` / `nudge` のみのため、
     Discord 投稿の通知は暫定で **nudge**。Discord 用 kind（例: `message`）を
