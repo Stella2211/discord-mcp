@@ -9,7 +9,7 @@ import { agentsJsonError } from "../src/agents";
 // 生成するファイルの名前。package.json の deploy スクリプトの --config と揃える
 export const DEPLOY_CONFIG = "wrangler.deploy.jsonc";
 
-export type DeployValues = { MCP_HOST: string; ACCESS_TEAM_DOMAIN: string; ACCESS_AUD: string; ALLOWED_GUILD_IDS?: string; AGENTS_JSON?: string };
+export type DeployValues = { MCP_HOST: string; ACCESS_TEAM_DOMAIN: string; ACCESS_AUD: string; ALLOWED_GUILD_IDS?: string; AGENTS_JSON?: string; MCP_EVENTS_BRIDGE_HOST?: string; MCP_EVENTS_AGENT_ID?: string };
 
 export const HOSTNAME = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/i;
 
@@ -31,6 +31,20 @@ export function validate(values: Record<string, string | undefined>): DeployValu
     const problem = agentsJsonError(agentsJson);
     if (problem) throw new Error(`AGENTS_JSON が不正: ${problem}`);
     result.AGENTS_JSON = agentsJson;
+  }
+  const bridgeHost = values.MCP_EVENTS_BRIDGE_HOST?.trim() || "";
+  const mcpEventsAgent = values.MCP_EVENTS_AGENT_ID?.trim() || "";
+  if (bridgeHost || mcpEventsAgent) {
+    if (
+      !HOSTNAME.test(bridgeHost)
+      || (bridgeHost !== host && !/^pulsar-bot-mcp\.[a-z0-9][a-z0-9-]*\.workers\.dev$/.test(bridgeHost))
+      || !/^[a-z0-9][a-z0-9-]*$/.test(mcpEventsAgent)
+    ) throw new Error("MCP Events requires the MCP host or the exact Workers Dev host, plus an agent ID");
+    const config = agentsJson ? JSON.parse(agentsJson) as { agents: { id: string; allowedGuildIds?: string[] }[] } : null;
+    if (!config?.agents.some((agent) => agent.id === mcpEventsAgent && agent.allowedGuildIds?.length))
+      throw new Error("MCP Events requires an agent with an explicit Discord guild allowlist");
+    result.MCP_EVENTS_BRIDGE_HOST = bridgeHost;
+    result.MCP_EVENTS_AGENT_ID = mcpEventsAgent;
   }
   return result;
 }
@@ -64,6 +78,13 @@ export function applyDeployValues(text: string, values: DeployValues): string {
   out = replaceOne(out, "ACCESS_AUD", values.ACCESS_AUD);
   if (values.ALLOWED_GUILD_IDS !== undefined) out = replaceOne(out, "ALLOWED_GUILD_IDS", values.ALLOWED_GUILD_IDS);
   if (values.AGENTS_JSON !== undefined) out = replaceOne(out, "AGENTS_JSON", escapeJsonString(values.AGENTS_JSON));
+  if (values.MCP_EVENTS_BRIDGE_HOST !== undefined && values.MCP_EVENTS_AGENT_ID !== undefined) {
+    out = replaceOne(out, "MCP_EVENTS_BRIDGE_HOST", values.MCP_EVENTS_BRIDGE_HOST);
+    out = replaceOne(out, "MCP_EVENTS_AGENT_ID", values.MCP_EVENTS_AGENT_ID);
+    if (values.MCP_EVENTS_BRIDGE_HOST.endsWith(".workers.dev")) {
+      out = out.replace('"workers_dev": false', '"workers_dev": true');
+    }
+  }
   return out;
 }
 

@@ -4,6 +4,9 @@ declare namespace Cloudflare {
   interface Env {
     DISCORD_BOT_TOKEN: string;
     ALLOWED_EMAIL: string;
+    MCP_EVENTS_RELAY_TOKEN?: string;
+    MCP_EVENTS_AGENT_ID?: string;
+    MCP_EVENTS_BRIDGE_HOST?: string;
     DEV_BYPASS_ACCESS?: string;
     // ローカル開発で AGENTS_JSON 構成の Bot を選ぶ（DEV_BYPASS_ACCESS と併用。本番のホスト名では効かない）
     DEV_AGENT_ID?: string;

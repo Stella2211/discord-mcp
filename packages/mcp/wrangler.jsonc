@@ -1,7 +1,9 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pulsar-bot-mcp",
-  "main": "src/index.ts",
+  "main": "src/worker.ts",
+  "durable_objects": { "bindings": [{ "name": "MCP_EVENTS_RELAY", "class_name": "McpEventsRelay" }] },
+  "migrations": [{ "tag": "events-v1", "new_sqlite_classes": ["McpEventsRelay"] }],
   "compatibility_date": "2026-10-23",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
@@ -20,6 +22,8 @@
     // 空なら Bot が入っている全サーバー。カンマ区切りでサーバーIDを書くと、そのサーバーだけを扱う
     "ALLOWED_GUILD_IDS": "",
     // 複数 Bot 構成のバインディング（JSON 文字列）。空なら従来の単一 Bot 構成。書き方は docs/mcp/README.md
-    "AGENTS_JSON": ""
+    "AGENTS_JSON": "",
+    "MCP_EVENTS_BRIDGE_HOST": "",
+    "MCP_EVENTS_AGENT_ID": ""
   }
 }

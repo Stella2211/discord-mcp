@@ -2,6 +2,7 @@ import { createMcpHandler } from "agents/mcp/server";
 import { verifyAccess } from "./access";
 import { findAgent, loadAgents, type AgentBinding } from "./agents";
 import { createServer } from "./server";
+import { eventsForAgent, handleEventsBridge } from "./events/worker-api";
 
 const notFound = () => new Response("Not Found", { status: 404, headers: { "Cache-Control": "no-store" } });
 
@@ -66,6 +67,7 @@ function devAgent(env: Env): { agent?: AgentBinding } | Response {
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/events/bridge") return handleEventsBridge(request, env, url);
     const dev = isLocalDev(url, env);
     if (!dev && (!env.MCP_HOST || url.hostname !== env.MCP_HOST)) return notFound();
     if (url.pathname !== "/mcp") return notFound();
@@ -81,7 +83,7 @@ export default {
       if (picked instanceof Response) return picked;
       agent = picked.agent;
     }
-    const handler = createMcpHandler(() => createServer(env, undefined, agent), {
+    const handler = createMcpHandler(() => createServer(env, undefined, agent, eventsForAgent(env, agent)), {
       route: "/mcp",
       corsOptions: false,
       allowedHostnames: dev ? ["localhost", "127.0.0.1"] : [env.MCP_HOST],
