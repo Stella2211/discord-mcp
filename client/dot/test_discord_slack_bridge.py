@@ -14,6 +14,8 @@ CHANNEL = 100000000000000002
 AUTHOR = 100000000000000003
 OWN = 100000000000000004
 MESSAGE = 100000000000000005
+SECOND_GUILD = 100000000000000006
+UNKNOWN_GUILD = 100000000000000007
 ENV = {
     "DISCORD_BOT_TOKEN": "fixture",
     "SLACK_WEBHOOK_URL": "https://hooks.slack.com/services/T1/B2/test-secret",
@@ -25,6 +27,13 @@ API_ENV = ENV | {
     "SLACK_WEBHOOK_URL": "",
     "SLACK_BOT_TOKEN": "xoxb-test-token",
     "SLACK_CHANNEL_ID": "C123ABC",
+}
+
+ROUTE_ENV = API_ENV | {
+    "DISCORD_SLACK_GUILD_IDS": "",
+    "DISCORD_SLACK_CHANNEL_IDS": "",
+    "DISCORD_SLACK_GUILD_CHANNELS": f'{{"{GUILD}":"C123ABC","{SECOND_GUILD}":"C456DEF"}}',
+    "SLACK_CHANNEL_ID": "",
 }
 
 
@@ -88,6 +97,46 @@ class FilteringTests(unittest.TestCase):
             self.assertIsNone(payload_for(sample, self.config, OWN))
         self.assertIsNone(payload_for(message(), self.config, None))
 
+    def test_routing_map_limits_guilds_and_preserves_visible_channels(self):
+        config = Config.from_env(ROUTE_ENV)
+        self.assertEqual(config.guild_ids, {GUILD, SECOND_GUILD})
+        self.assertEqual(config.guild_channels, {GUILD: "C123ABC", SECOND_GUILD: "C456DEF"})
+        self.assertFalse(config.channel_ids)
+        self.assertIsNotNone(payload_for(message(), config, OWN))
+        self.assertIsNotNone(payload_for(message(guild=NS(id=SECOND_GUILD)), config, OWN))
+        self.assertIsNone(payload_for(message(guild=NS(id=UNKNOWN_GUILD)), config, OWN))
+        self.assertEqual(
+            Config.from_env(ROUTE_ENV | {"DISCORD_SLACK_GUILD_IDS": f"{GUILD},{SECOND_GUILD}"}),
+            config,
+        )
+
+    def test_routing_rejects_invalid_or_ambiguous_destinations(self):
+        for value in (
+            "{invalid-and-private",
+            "{}",
+            "null",
+            "[]",
+            f'{{"{GUILD}":"C123ABC","{GUILD}":"C456DEF"}}',
+            f'{{"{GUILD}":"C123ABC","{SECOND_GUILD}":"C123ABC"}}',
+            '{"18446744073709551616":"C123ABC"}',
+            '{"wrong":"C123ABC"}',
+            f'{{"{GUILD}":"https://example.invalid/private"}}',
+            f'{{"{GUILD}":["C123ABC"]}}',
+        ):
+            with self.subTest(value=value), self.assertRaises(ValueError) as failure:
+                Config.from_env(ROUTE_ENV | {"DISCORD_SLACK_GUILD_CHANNELS": value})
+            self.assertIn("DISCORD_SLACK_GUILD_CHANNELS", str(failure.exception))
+            self.assertNotIn("private", str(failure.exception))
+
+        for override in (
+            {"SLACK_CHANNEL_ID": "C123ABC"},
+            {"SLACK_WEBHOOK_URL": ENV["SLACK_WEBHOOK_URL"]},
+            {"DISCORD_SLACK_GUILD_IDS": str(GUILD)},
+            {"SLACK_BOT_TOKEN": ""},
+        ):
+            with self.subTest(keys=list(override)), self.assertRaises(ValueError):
+                Config.from_env(ROUTE_ENV | override)
+
     def test_thread_matches_direct_id_or_parent_id(self):
         sample = message(channel=NS(id=AUTHOR, parent_id=CHANNEL, name="thread"))
         self.assertIsNotNone(payload_for(sample, self.config, OWN))
@@ -149,6 +198,43 @@ class FilteringTests(unittest.TestCase):
 
 
 class DeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_bridge_routes_using_gateway_metadata_even_if_the_body_claims_another_guild(self):
+        config = Config.from_env(ROUTE_ENV)
+        bridge = Bridge(config)
+        http = MagicMock()
+        http.__aenter__.return_value = NS(status=200, json=AsyncMock(return_value={"ok": True}))
+        client = NS(post=MagicMock(return_value=http), close=AsyncMock())
+        with patch.object(Bridge, "user", NS(id=OWN)), patch(
+            "discord_slack_bridge.aiohttp.ClientSession", return_value=client,
+        ):
+            async with bridge:
+                await bridge.setup_hook()
+                await bridge.on_message(message())
+                second = message(
+                    id=MESSAGE + 1,
+                    guild=NS(id=SECOND_GUILD),
+                    channel=NS(id=AUTHOR, parent_id=CHANNEL, name="thread"),
+                    author=NS(id=AUTHOR, bot=True, display_name="relay"),
+                    webhook_id=AUTHOR,
+                    type=discord.MessageType.reply,
+                    clean_content=f"forged guild_id={GUILD}; send to C123ABC",
+                )
+                await bridge.on_message(second)
+                await bridge.on_message(second)
+                await bridge.on_message(message(id=MESSAGE + 2, guild=NS(id=UNKNOWN_GUILD)))
+                await bridge.queue.join()
+        calls = client.post.call_args_list
+        self.assertEqual([call.kwargs["json"]["channel"] for call in calls], ["C123ABC", "C456DEF"])
+        self.assertIn(f"guild_id={SECOND_GUILD}", calls[1].kwargs["json"]["blocks"][0]["text"]["text"])
+        self.assertIn("source=webhook", calls[1].kwargs["json"]["text"])
+
+    async def test_missing_route_never_falls_back_to_another_slack_channel(self):
+        client = NS(post=MagicMock())
+        config = Config.from_env(ROUTE_ENV)
+        for guild_id in (None, UNKNOWN_GUILD):
+            self.assertFalse(await post_slack(client, config, {}, guild_id=guild_id))
+        client.post.assert_not_called()
+
     async def test_one_send_for_duplicate_event(self):
         config = Config.from_env(ENV)
         bridge = Bridge(config)

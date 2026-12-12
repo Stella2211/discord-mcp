@@ -1,6 +1,6 @@
 # discord-slack-bridge
 
-Discord のサーバー内の新しい投稿・返信を、Slack の固定チャンネルに転送する Linux 常駐 Bot。
+Discord のサーバー内の新しい投稿・返信を、Slack の指定チャンネルに転送する Linux 常駐 Bot。
 なゆた用のメール通知と同じく Discord Gateway を使いますが、メール送信・MCP・既存 Bot の
 変更は不要です。Slack から Discord への返信やコマンド実行はしません。
 
@@ -42,7 +42,8 @@ chmod 600 "$conf/discord-slack-bridge.env"
 | キー | 内容 |
 | --- | --- |
 | `DISCORD_BOT_TOKEN` | Discord Bot のトークン |
-| `DISCORD_SLACK_GUILD_IDS` | 転送元サーバー ID。空欄・未設定なら Bot の参加サーバーすべて |
+| `DISCORD_SLACK_GUILD_IDS` | 単一転送先モードの転送元サーバー ID。空欄・未設定なら Bot の参加サーバーすべて |
+| `DISCORD_SLACK_GUILD_CHANNELS` | サーバーごとに転送先を選ぶ JSON オブジェクト。`chat.postMessage` 専用。指定しない場合は従来どおり |
 | `DISCORD_SLACK_CHANNEL_IDS` | 転送元チャンネル／スレッド ID。空欄・未設定なら Bot が見られる全チャンネル・全スレッド。親チャンネル ID を指定すると配下のスレッドも対象 |
 | `SLACK_BOT_TOKEN` | API 方式の場合は `xoxb-…` を設定 |
 | `SLACK_CHANNEL_ID` | API 方式の転送先チャンネル ID（`C…` または `G…`） |
@@ -55,6 +56,24 @@ API 方式では `SLACK_BOT_TOKEN` と `SLACK_CHANNEL_ID` の両方を設定し�
 両方式を同時に設定するとエラーになり、自動切替や二重送信はしません。
 既存環境の更新では、上の `install -m 644` で Python ファイルを更新してから、設定を変更しサービスを再起動します。
 今回の API 対応に依存関係の追加はないので、既存の仮想環境はそのまま使えます。
+
+### サーバーごとに転送先を分ける
+
+`DISCORD_SLACK_GUILD_CHANNELS` のキーに Discord のサーバー ID、値に配送先 Slack のチャンネル ID を文字列で設定します。転送用 Slack Bot を各転送先に招待し、`SLACK_BOT_TOKEN` は共通で使います。以下は systemd の環境ファイルの例です。ID のプレースホルダーを置き換えてください。
+
+```dotenv
+DISCORD_SLACK_GUILD_CHANNELS='{"<DiscordサーバーAのID>":"<SlackチャンネルAのID>","<DiscordサーバーBのID>":"<SlackチャンネルBのID>"}'
+DISCORD_SLACK_GUILD_IDS=
+DISCORD_SLACK_CHANNEL_IDS=
+DISCORD_SLACK_INCLUDE_BOTS=true
+SLACK_CHANNEL_ID=
+SLACK_WEBHOOK_URL=
+```
+
+- ルート表にないサーバーの投稿は転送しません。転送不能でも他の Slack チャンネルに送らず、失敗として記録します。
+- `DISCORD_SLACK_GUILD_IDS` を併用する場合はルート表のキーと同じ一覧にします。同じサーバーの二重指定、同じ転送先の使い回し、固定転送先との併用は起動時に拒否します。
+- `DISCORD_SLACK_CHANNEL_IDS` を空欄にすると、各サーバーで Bot の見える全チャンネルとスレッドの新着が対象です。自分の投稿・DM・システム投稿は従来どおり除外します。Discord のロールとチャンネル権限、および各 Slack チャンネルの閲覧者を確認してから有効にしてください。
+- 各 Slack 転送先に Dot の新着トリガーを設定し、そのルールで想定する Discord サーバー ID と Slack の転送用 Bot を照合してください。
 
 ```bash
 install -m 644 client/dot/discord-slack-bridge.service "$HOME/.config/systemd/user/"
