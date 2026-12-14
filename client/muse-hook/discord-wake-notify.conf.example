@@ -1,0 +1,33 @@
+# discord-wake-notify の設定例。このファイルを
+# ~/.config/nayuta/discord-wake-notify.conf にコピーして埋める。
+# 環境変数で同じ名前を指定した場合はそちらが優先。
+# systemd の EnvironmentFile としても読める書式（KEY=VALUE のみ）。
+
+# ---- Discord ----
+# Developer Portal の Bot ページで発行したトークン（連携サーバー用 Bot のもの。
+# メール通知側と同じ Bot でよいが、常駐を分けるため設定ファイルは分ける）
+DISCORD_BOT_TOKEN=<redacted>
+# 対象サーバーID（カンマ区切り）。空なら Bot が入っている全サーバー
+DISCORD_WAKE_GUILD_IDS=
+# 対象チャンネルID（カンマ区切り）。空なら全チャンネル。スレッドは親チャンネルで一致
+DISCORD_WAKE_CHANNEL_IDS=
+# 知らせない投稿者の user_id（カンマ区切り）
+DISCORD_WAKE_IGNORE_AUTHOR_IDS=
+# 他の Bot の投稿も知らせるか。連携相手（カノン・メル）が Bot なので通常は true。
+# 自分の Bot の投稿は常に知らせない
+DISCORD_WAKE_INCLUDE_BOTS=true
+# メンション限定モード（メール通知側の現行運用に合わせ既定 true）。
+# 自分宛のメンションがある投稿だけ知らせる（直接メンション、
+# DISCORD_WAKE_MENTION_ROLE_IDS のロールメンション、@everyone）
+DISCORD_WAKE_MENTION_ONLY=true
+# メンション扱いにするロールID（カンマ区切り。エージェント用ロールを指定）
+DISCORD_WAKE_MENTION_ROLE_IDS=
+# 自分の投稿への返信も知らせるか。メンション限定モードと併用すると OR 条件
+DISCORD_WAKE_NOTIFY_ON_REPLY_TO_ME=true
+
+# ---- Wake API ----
+# POST 先。サーバーと同一ホストで動かす前提なので localhost でよい
+DISCORD_WAKE_API_URL=http://127.0.0.1:8787
+
+# debug にすると、知らせなかった理由（self / no-mention など。本文は出さない）もログに出る
+LOG_LEVEL=info

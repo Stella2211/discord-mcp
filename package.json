@@ -3,7 +3,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "workspaces": ["packages/*", "client/duet"],
+  "workspaces": ["packages/*", "client/duet", "client/muse-hook"],
   "scripts": {
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun test"

@@ -17,14 +17,20 @@
         "zod": "4.6.7",
       },
     },
+    "client/muse-hook": {
+      "name": "@discord-mcp/muse-hook",
+      "dependencies": {
+        "hono": "^4.11.4",
+      },
+    },
     "packages/discord": {
       "name": "@discord-mcp/discord",
     },
     "packages/mcp": {
       "name": "@discord-mcp/mcp",
       "dependencies": {
-        "@modelcontextprotocol/server": "2.3.1",
         "@discord-mcp/discord": "workspace:*",
+        "@modelcontextprotocol/server": "2.3.1",
         "agents": "0.28.1",
         "jose": "6.2.17",
         "zod": "4.6.7",
@@ -108,6 +114,8 @@
     "@discord-mcp/discord": ["@discord-mcp/discord@workspace:packages/discord"],
 
     "@discord-mcp/mcp": ["@discord-mcp/mcp@workspace:packages/mcp"],
+
+    "@discord-mcp/muse-hook": ["@discord-mcp/muse-hook@workspace:client/muse-hook"],
 
     "@discord-mcp/notifier": ["@discord-mcp/notifier@workspace:client/duet"],
 

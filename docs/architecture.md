@@ -22,7 +22,7 @@
 
 ## パッケージ
 
-Bun workspaces は `packages/*` と `client/duet`。`client/` はエージェントごとの通知クライアントの置き場で、カノン用の通知Botが `client/duet` にある（`client/muse` は Python で workspace に含めない）。
+Bun workspaces は `packages/*` と `client/duet`。`client/` はエージェントごとの通知クライアントの置き場で、カノン用の通知Botが `client/duet` にある（`client/muse-mail` は Python で workspace に含めない。`client/muse-hook` はサーバー部分のみ workspace に含める）。
 
 | パス | 役割 | 動く場所 |
 | --- | --- | --- |
