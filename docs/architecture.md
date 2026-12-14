@@ -10,7 +10,7 @@
         ┌──────────────▼──────────────┐           ┌────────────┴─────────────┐
         │ 常駐PC: client/duet          │           │ Workers: packages/mcp     │
         │  振り分け → 判定モデル         │           │  Access の JWT 検査       │
-        │  → duet-send（claude -p）     │           │  → MCP（8ツール）          │
+        │  → duet-send（claude -p）     │           │  → MCP（9ツール）          │
         └──────────────┬──────────────┘           └────────────▲─────────────┘
                        ▼                                        │ Managed OAuth
                 Claude Duet（コーディネーター）  ───────────▶  claude.ai のカスタムコネクタ

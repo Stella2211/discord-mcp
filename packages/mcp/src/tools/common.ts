@@ -9,6 +9,7 @@ import {
   messageImages,
   THREAD_TYPES,
   wrapUntrusted,
+  type APIAttachment,
   type APIChannel,
   type APIMessage,
   type APIUser,
@@ -184,6 +185,14 @@ export function resolveMentions(m: Pick<APIMessage, "content" | "mentions">): st
   });
 }
 
+export function attachmentLine(a: APIAttachment): string {
+  const id = snowflakeSchema.safeParse(a.id).success ? a.id : "不明";
+  const name = clean(a.filename, 100) || "(無名)";
+  const contentType = clean(a.content_type, 100) || "application/octet-stream";
+  const size = Number.isSafeInteger(a.size) && a.size >= 0 ? `${a.size} bytes` : "サイズ不明";
+  return `添付 ID ${id}: ${name} (${contentType}, ${size})`;
+}
+
 export function messageBlock(m: APIMessage, maxChars: number): string {
   const head = [`- message_id ${m.id} | ${jst(m.timestamp)} | ${authorLabel(m)}`];
   if (m.referenced_message) head.push(`| 返信先 ${m.referenced_message.id}（${clean(displayName(m.referenced_message.author), 40)}）`);
@@ -195,6 +204,7 @@ export function messageBlock(m: APIMessage, maxChars: number): string {
   if (m.attachments.length > 0) {
     const names = m.attachments.slice(0, 5).map((a) => clean(a.filename, 80));
     lines.push(`  [添付 ${m.attachments.length}件: ${names.join(", ")}]`);
+    for (const a of m.attachments.slice(0, 10)) lines.push(`  [${attachmentLine(a)}]`);
   }
   const images = messageImages(m);
   for (const [i, ref] of images.slice(0, 10).entries()) lines.push(`  [${imageLine(ref, i)}]`);

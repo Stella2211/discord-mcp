@@ -111,7 +111,7 @@ beforeEach(() => installFakeDiscord(routes));
 afterAll(restoreFetch);
 
 describe("tools", () => {
-  test("tools/list has the eight tools", async () => {
+  test("tools/list has the nine tools", async () => {
     const res = await worker.fetch!(
       new Request("http://localhost:8788/mcp", {
         method: "POST",
@@ -124,7 +124,7 @@ describe("tools", () => {
     const text = await res.text();
     const data = JSON.parse(text.split("\n").find((l) => l.startsWith("data: "))?.slice(6) ?? text);
     expect(data.result.tools.map((t: { name: string }) => t.name).sort()).toEqual(
-      ["add_reaction", "edit_message", "list_channels", "list_guilds", "read_messages", "reply_to_message", "search_messages", "send_message"].sort(),
+      ["add_reaction", "edit_message", "get_attachment", "list_channels", "list_guilds", "read_messages", "reply_to_message", "search_messages", "send_message"].sort(),
     );
   });
 
@@ -199,6 +199,108 @@ describe("tools", () => {
     expect(calls.find((c) => c.path === `/channels/${CH}/messages`)!.query.get("limit")).toBe("2");
     expect((await call("read_messages", { channel_id: CH, before: MSG, after: MSG })).isError).toBe(true);
     expect((await call("read_messages", { channel_id: FORUM })).text).toContain("スレッド");
+  });
+
+  test("lists non-image attachments in reads and searches without exposing download URLs", async () => {
+    const video = { id: "600000000000000001", filename: "clip.mp4", size: 2_500_000, content_type: "video/mp4",
+      url: `https://cdn.discordapp.com/attachments/${CH}/600000000000000001/clip.mp4?ex=abc&hm=test` };
+    const pdf = { id: "600000000000000002", filename: "plan.pdf", size: 18_523, content_type: "application/pdf" };
+    const attached = message({ attachments: [video, pdf] });
+    installFakeDiscord({
+      ...routes,
+      [`GET /channels/${CH}/messages`]: json([attached]),
+      [`GET /guilds/${G}/messages/search`]: json({ messages: [[attached]], total_results: 1 }),
+    });
+    for (const [tool, args] of [
+      ["read_messages", { channel_id: CH }],
+      ["search_messages", { guild_id: G, content: "fixture" }],
+    ] as const) {
+      const r = await call(tool, args);
+      expect(r.isError).toBe(false);
+      expect(r.text).toContain(`添付 ID ${video.id}: clip.mp4 (video/mp4, 2500000 bytes)`);
+      expect(r.text).toContain(`添付 ID ${pdf.id}: plan.pdf (application/pdf, 18523 bytes)`);
+      expect(r.text).not.toContain(video.url);
+    }
+  });
+
+  test("gets a fresh original Discord URL for the selected file only, with no CDN fetch", async () => {
+    const id = "600000000000000003";
+    const other = "600000000000000004";
+    const path = `/channels/${CH}/messages/${MSG}`;
+    let version = 0;
+    installFakeDiscord({
+      ...routes,
+      [`GET ${path}`]: () => Response.json(message({
+        content: "this message body does not belong in the attachment result",
+        attachments: [
+          { id, filename: "screen.mp4", size: 75_000_000, content_type: "video/mp4",
+            url: `https://cdn.discordapp.com/attachments/${CH}/${id}/screen.mp4?ex=abc&hm=test${++version}` },
+          { id: other, filename: "archive.zip", size: 30, url: `https://cdn.discordapp.com/attachments/${CH}/${other}/archive.zip?ex=def&hm=other` },
+        ],
+      })),
+    });
+    const keys = { channel_id: CH, message_id: MSG };
+    const listed = await call("get_attachment", keys);
+    expect(listed.text).toContain(`添付 ID ${other}: archive.zip (application/octet-stream, 30 bytes)`);
+    expect(listed.text).not.toContain("cdn.discordapp.com");
+    const actual = await call("get_attachment", { ...keys, attachment_id: id });
+    expect(actual.isError).toBe(false);
+    expect(actual.text).toContain("screen.mp4?ex=abc&hm=test2");
+    expect(actual.text).toContain("75000000 bytes");
+    expect(actual.text).not.toContain("archive.zip");
+    expect(actual.text).not.toContain("this message body");
+    const refreshed = await call("get_attachment", { ...keys, attachment_id: id });
+    expect(refreshed.text).toContain("screen.mp4?ex=abc&hm=test3");
+    expect(calls.map((r) => r.path)).toEqual(Array.from({ length: 3 }, () => [`/channels/${CH}`, path]).flat());
+    expect(calls.every((r) => r.method === "GET")).toBe(true);
+  });
+
+  test("gets attachment URLs from a message in a thread using the bound Bot", async () => {
+    const id = "600000000000000005";
+    const path = `/channels/${THREAD}/messages/${MSG}`;
+    const url = `https://cdn.discordapp.com/attachments/${THREAD}/${id}/paper.pdf?ex=123&hm=fake`;
+    installFakeDiscord({
+      ...routes,
+      [`GET /channels/${THREAD}`]: json({ id: THREAD, type: 11, guild_id: G, parent_id: CH }),
+      [`GET ${path}`]: json(message({ channel_id: THREAD, attachments: [{ id, url, filename: "paper.pdf", size: 12 }] })),
+    });
+    expect((await call("get_attachment", { channel_id: THREAD, message_id: MSG, attachment_id: id }, { ALLOWED_GUILD_IDS: G })).text).toContain(url);
+    expect(calls.find((c) => c.path === path)?.authorization).toBe("Bot TOKEN");
+  });
+
+  test("refuses a disallowed guild before reading the message or when Discord denies history", async () => {
+    const id = "600000000000000006";
+    const path = `/channels/${CH}/messages/${MSG}`;
+    const keys = { channel_id: CH, message_id: MSG, attachment_id: id };
+    installFakeDiscord({ ...routes, [`GET ${path}`]: json({ code: 50013, message: "sensitive upstream error" }, 403) });
+    expect((await call("get_attachment", keys, { ALLOWED_GUILD_IDS: G2 })).isError).toBe(true);
+    expect(calls.map((r) => r.path)).toEqual([`/channels/${CH}`]);
+    const denied = await call("get_attachment", keys, { ALLOWED_GUILD_IDS: G });
+    expect(denied.isError).toBe(true);
+    expect(denied.text).not.toContain("sensitive upstream error");
+    expect(denied.text).not.toContain("download_url");
+  });
+
+  test("refuses a missing attachment, a mismatched message and nonmatching CDN URLs", async () => {
+    const id = "600000000000000007";
+    const path = `/channels/${CH}/messages/${MSG}`;
+    const keys = { channel_id: CH, message_id: MSG, attachment_id: id };
+    installFakeDiscord({ ...routes, [`GET ${path}`]: json(message()) });
+    expect((await call("get_attachment", keys)).isError).toBe(true);
+    installFakeDiscord({ ...routes, [`GET ${path}`]: json(message({ channel_id: THREAD })) });
+    expect((await call("get_attachment", keys)).isError).toBe(true);
+    for (const url of [
+      `https://example.invalid/attachments/${CH}/${id}/clip.mp4`,
+      `https://cdn.discordapp.com/attachments/${THREAD}/${id}/clip.mp4`,
+      `https://cdn.discordapp.com/attachments/${CH}/600000000000000008/clip.mp4`,
+      `http://cdn.discordapp.com/attachments/${CH}/${id}/clip.mp4`,
+      `https://user@cdn.discordapp.com/attachments/${CH}/${id}/clip.mp4`,
+    ]) {
+      installFakeDiscord({ ...routes, [`GET ${path}`]: json(message({ attachments: [{ id, url, filename: "clip.mp4", size: 5 }] })) });
+      const r = await call("get_attachment", keys);
+      expect(r.isError).toBe(true);
+      expect(r.text).not.toContain(url);
+    }
   });
 
   test("send_message pings only the listed users", async () => {
