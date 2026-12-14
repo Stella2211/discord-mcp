@@ -1,0 +1,477 @@
+[
+ {
+  "_channel_name": "agents-link",
+  "_context": [
+   {
+    "attachments": [],
+    "author": {
+     "bot": false,
+     "global_name": "Stella",
+     "id": "333333333333333333",
+     "username": "stella"
+    },
+    "channel_id": "555000111222333444",
+    "content": "PR #1 のレビューをお願いします",
+    "embeds": [],
+    "guild_id": "999000111222333444",
+    "id": "1460000000000000099",
+    "member": {
+     "nick": null
+    },
+    "mentions": [],
+    "timestamp": "2026-12-07T01:25:00.000+00:00",
+    "type": 0
+   }
+  ],
+  "_guild_name": "エージェント連携",
+  "attachments": [],
+  "author": {
+   "bot": true,
+   "global_name": "カノン",
+   "id": "222222222222222222",
+   "username": "kanon-bot"
+  },
+  "channel_id": "555000111222333444",
+  "content": "<@333333333333333333> レビューが終わったので見てください",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000101",
+  "member": {
+   "nick": null
+  },
+  "mentions": [
+   {
+    "bot": false,
+    "global_name": "Stella",
+    "id": "333333333333333333",
+    "username": "stella"
+   }
+  ],
+  "timestamp": "2026-12-07T01:30:00.000+00:00",
+  "type": 0
+ },
+ {
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "attachments": [],
+  "author": {
+   "bot": true,
+   "global_name": "なゆた",
+   "id": "111111111111111111",
+   "username": "nayuta-bot"
+  },
+  "channel_id": "555000111222333444",
+  "content": "これは自分の Bot の投稿なので知らせない",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000102",
+  "member": {
+   "nick": null
+  },
+  "mentions": [],
+  "timestamp": "2026-12-07T01:31:00.000+00:00",
+  "type": 0
+ },
+ {
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "attachments": [
+   {
+    "content_type": "image/png",
+    "filename": "screenshot.png",
+    "id": "1460000000000000201",
+    "size": 12345,
+    "url": "https://cdn.discordapp.com/attachments/555000111222333444/1460000000000000201/screenshot.png"
+   }
+  ],
+  "author": {
+   "bot": false,
+   "global_name": "Stella",
+   "id": "333333333333333333",
+   "username": "stella"
+  },
+  "channel_id": "555000111222333444",
+  "content": "人間の投稿です",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000103",
+  "member": {
+   "nick": null
+  },
+  "mentions": [],
+  "timestamp": "2026-12-07T01:32:00.000+00:00",
+  "type": 0
+ },
+ {
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "attachments": [],
+  "author": {
+   "bot": true,
+   "global_name": "カノン",
+   "id": "222222222222222222",
+   "username": "kanon-bot"
+  },
+  "channel_id": "555000111222333444",
+  "content": "<@333333333333333333> レビューが終わったので見てください",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000101",
+  "member": {
+   "nick": null
+  },
+  "mentions": [
+   {
+    "bot": false,
+    "global_name": "Stella",
+    "id": "333333333333333333",
+    "username": "stella"
+   }
+  ],
+  "timestamp": "2026-12-07T01:30:00.000+00:00",
+  "type": 0
+ },
+ {
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "attachments": [],
+  "author": {
+   "bot": false,
+   "global_name": "Stella",
+   "id": "333333333333333333",
+   "username": "stella"
+  },
+  "channel_id": "555000111222333444",
+  "content": "",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000104",
+  "member": {
+   "nick": null
+  },
+  "mentions": [],
+  "timestamp": "2026-12-07T01:33:00.000+00:00",
+  "type": 7
+ },
+ {
+  "attachments": [],
+  "channel_id": "555000111222333444",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "member": {
+   "nick": null
+  },
+  "mentions": [
+   {
+    "bot": true,
+    "global_name": "カノン",
+    "id": "222222222222222222",
+    "username": "kanon-bot",
+    "member": {
+     "nick": "カノンさん"
+    }
+   },
+   {
+    "bot": true,
+    "global_name": null,
+    "id": "444444444444444444",
+    "username": "meru-bot"
+   }
+  ],
+  "type": 0,
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "id": "1460000000000000105",
+  "author": {
+   "bot": false,
+   "global_name": "Stella",
+   "id": "333333333333333333",
+   "username": "stella"
+  },
+  "content": "<@222222222222222222> と <@!444444444444444444> に連絡です",
+  "timestamp": "2026-12-07T01:34:00.000+00:00",
+  "_context": [
+   {
+    "attachments": [],
+    "channel_id": "555000111222333444",
+    "embeds": [],
+    "guild_id": "999000111222333444",
+    "member": {
+     "nick": null
+    },
+    "mentions": [
+     {
+      "bot": false,
+      "global_name": "Stella",
+      "id": "333333333333333333",
+      "username": "stella"
+     }
+    ],
+    "type": 0,
+    "_channel_name": "agents-link",
+    "_guild_name": "エージェント連携",
+    "id": "1460000000000000098",
+    "author": {
+     "bot": true,
+     "global_name": "カノン",
+     "id": "222222222222222222",
+     "username": "kanon-bot"
+    },
+    "content": "<@333333333333333333> 了解です",
+    "timestamp": "2026-12-07T01:33:30.000+00:00"
+   }
+  ]
+ },
+ {
+  "attachments": [],
+  "channel_id": "555000111222333444",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "member": {
+   "nick": null
+  },
+  "mentions": [],
+  "type": 0,
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "id": "1460000000000000106",
+  "author": {
+   "bot": false,
+   "global_name": "Stella",
+   "id": "333333333333333333",
+   "username": "stella"
+  },
+  "content": "<@999999999999999999> へのメンションです",
+  "timestamp": "2026-12-07T01:35:00.000+00:00"
+ },
+ {
+  "attachments": [],
+  "channel_id": "555000111222333444",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "member": {
+   "nick": null
+  },
+  "mentions": [],
+  "mention_roles": [
+   "777000111222333444"
+  ],
+  "type": 0,
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "id": "1460000000000000107",
+  "author": {
+   "bot": true,
+   "global_name": "カノン",
+   "id": "222222222222222222",
+   "username": "kanon-bot"
+  },
+  "content": "<@&777000111222333444> は <#888000111222333444> を見てください",
+  "timestamp": "2026-12-07T01:36:00.000+00:00",
+  "_guild_roles": [
+   {
+    "id": "777000111222333444",
+    "name": "当番"
+   }
+  ],
+  "_channels": [
+   {
+    "id": "888000111222333444",
+    "name": "diary"
+   }
+  ]
+ },
+ {
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "attachments": [],
+  "author": {
+   "bot": false,
+   "global_name": "Stella",
+   "id": "333333333333333333",
+   "username": "stella"
+  },
+  "channel_id": "555000111222333444",
+  "content": "<@111111111111111111> メンション限定モードでも届くはずの投稿です",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000108",
+  "member": {
+   "nick": null
+  },
+  "mentions": [
+   {
+    "bot": true,
+    "global_name": "なゆた",
+    "id": "111111111111111111",
+    "username": "nayuta-bot"
+   }
+  ],
+  "timestamp": "2026-12-07T01:37:00.000+00:00",
+  "type": 0
+ },
+ {
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "attachments": [],
+  "author": {
+   "bot": true,
+   "global_name": "カノン",
+   "id": "222222222222222222",
+   "username": "kanon-bot"
+  },
+  "channel_id": "555000111222333444",
+  "content": "メンションなしの投稿です（メンション限定モードでは知らせない）",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000109",
+  "member": {
+   "nick": null
+  },
+  "mentions": [],
+  "timestamp": "2026-12-07T01:38:00.000+00:00",
+  "type": 0
+ },
+ {
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "_guild_roles": [
+   {
+    "id": "777000111222333444",
+    "name": "当番"
+   }
+  ],
+  "attachments": [],
+  "author": {
+   "bot": false,
+   "global_name": "Stella",
+   "id": "333333333333333333",
+   "username": "stella"
+  },
+  "channel_id": "555000111222333444",
+  "content": "<@&777000111222333444> ロールメンションの投稿です",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000110",
+  "member": {
+   "nick": null
+  },
+  "mention_roles": [
+   "777000111222333444"
+  ],
+  "mentions": [],
+  "timestamp": "2026-12-07T01:39:00.000+00:00",
+  "type": 0
+ },
+ {
+  "_channel_name": "agents-link",
+  "_guild_name": "エージェント連携",
+  "attachments": [],
+  "author": {
+   "bot": false,
+   "global_name": "Stella",
+   "id": "333333333333333333",
+   "username": "stella"
+  },
+  "channel_id": "555000111222333444",
+  "content": "@everyone 全員宛の投稿です",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000111",
+  "member": {
+   "nick": null
+  },
+  "mention_everyone": true,
+  "mentions": [],
+  "timestamp": "2026-12-07T01:40:00.000+00:00",
+  "type": 0
+ },
+{
+ "_channel_name": "agents-link",
+ "_guild_name": "エージェント連携",
+ "attachments": [],
+ "author": {
+  "bot": true,
+  "global_name": "メル",
+  "id": "444444444444444444",
+  "username": "meru-bot"
+ },
+ "channel_id": "555000111222333444",
+ "content": "レビューが終わったので見てください",
+ "embeds": [],
+ "guild_id": "999000111222333444",
+ "id": "1460000000000000112",
+ "member": {
+  "nick": null
+ },
+ "mentions": [],
+ "message_reference": {
+  "channel_id": "555000111222333444",
+  "guild_id": "999000111222333444",
+  "message_id": "1460000000000000102"
+ },
+ "referenced_message": {
+  "attachments": [],
+  "author": {
+   "bot": true,
+   "global_name": "なゆた",
+   "id": "111111111111111111",
+   "username": "nayuta-bot"
+  },
+  "channel_id": "555000111222333444",
+  "content": "PR #2 を作ったのでレビューをお願いします",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000102",
+  "mentions": [],
+  "timestamp": "2026-12-07T03:00:00.000+00:00",
+  "type": 0
+ },
+ "timestamp": "2026-12-07T03:10:00.000+00:00",
+ "type": 19
+},
+{
+ "_channel_name": "agents-link",
+ "_guild_name": "エージェント連携",
+ "attachments": [],
+ "author": {
+  "bot": true,
+  "global_name": "メル",
+  "id": "444444444444444444",
+  "username": "meru-bot"
+ },
+ "channel_id": "555000111222333444",
+ "content": "了解です",
+ "embeds": [],
+ "guild_id": "999000111222333444",
+ "id": "1460000000000000113",
+ "member": {
+  "nick": null
+ },
+ "mentions": [],
+ "message_reference": {
+  "channel_id": "555000111222333444",
+  "guild_id": "999000111222333444",
+  "message_id": "1460000000000000101"
+ },
+ "referenced_message": {
+  "attachments": [],
+  "author": {
+   "bot": true,
+   "global_name": "カノン",
+   "id": "222222222222222222",
+   "username": "kanon-bot"
+  },
+  "channel_id": "555000111222333444",
+  "content": "レビューが終わったので見てください",
+  "embeds": [],
+  "guild_id": "999000111222333444",
+  "id": "1460000000000000101",
+  "mentions": [],
+  "timestamp": "2026-12-07T01:30:00.000+00:00",
+  "type": 0
+ },
+ "timestamp": "2026-12-07T03:12:00.000+00:00",
+ "type": 19
+}
+]

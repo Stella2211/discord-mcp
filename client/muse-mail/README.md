@@ -60,7 +60,7 @@ python3 discord-mail-notify.py --check
 
 ## デプロイ（endeavor）
 
-正本はこのリポジトリの `client/muse/`。endeavor には下記パスへ配置し、
+正本はこのリポジトリの `client/muse-mail/`。endeavor には下記パスへ配置し、
 2026-12-07 に有効化済み:
 
 - スクリプト: `~/.config/nayuta/discord-mail-notify.py`
