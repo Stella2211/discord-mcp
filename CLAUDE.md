@@ -4,7 +4,7 @@ discord-mcp は、Discord Bot を2か所から使うモノレポ（Bun workspace
 
 - `packages/discord`：共通部品（REST クライアント、型、権限の計算、Snowflake、文字列の整形）。Bun と Workers の両方で動く。
 - `client/duet`：常駐PCの通知Bot（Gateway → 振り分け → 判定モデル → duet-send で Claude Duet へ）。Bun で動く。
-- `packages/mcp`：Cloudflare Workers + Cloudflare Access のリモートMCPサーバー（Discord REST だけを使う8ツール）。Cloudflare Access の JWT を Worker 側でも検査する。
+- `packages/mcp`：Cloudflare Workers + Cloudflare Access のリモートMCPサーバー（Discord REST だけを使う9ツール）。Cloudflare Access の JWT を Worker 側でも検査する。
 
 - ドキュメントの索引：`docs/README.md`（構成は `docs/architecture.md`）
 - 主要コマンド：`bun run typecheck`（3パッケージの型検査）、`bun test`、`cd client/duet && bun run check`、`cd packages/mcp && bun run dev` / `bun run smoke` / `bun run deploy`
