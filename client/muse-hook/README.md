@@ -1,0 +1,142 @@
+# muse-hook（Wake API + POST スクリプト + Muse Hook）
+
+なゆた用 Discord 通知の低遅延経路。現行のメール通知
+（`client/muse-mail/discord-mail-notify.py`）は Muse Mail の取り込みに
+数分（実測 2〜8 分）かかるため、それに代わる経路として用意した。
+メール経路とは独立した構成で、検証が終わるまでは両方を並行稼働できる。
+
+構成（すべて home-server 上、Hook だけ なゆた 側）:
+
+1. **Wake API サーバー**（`src/`、Hono + Bun）:
+   通知対象メッセージの ID だけを保持する小さなサーバー。
+   - `GET /latest`: 最新の通知対象について `message_id` / `channel_id` /
+     `guild_id` / `detected_at` のみ返す。未登録時は全フィールド `null`。
+     投稿本文・著者名・トークンは保存も返却もしない（POST で余分な
+     フィールドが来ても捨てる）。
+   - `POST /notify`: `{message_id, channel_id, guild_id}` を受けて状態
+     ファイル（JSON）へ一時ファイル + rename でアトミックに永続化する。
+     接続元が localhost の場合のみ許可し、それ以外は 403。
+   - 待ち受けホスト/ポートと状態ファイルのパスは環境変数で変更可能
+     （`WAKE_API_HOST` 既定 `127.0.0.1`、`WAKE_API_PORT` 既定 `8787`、
+     `WAKE_API_STATE_PATH`）。運用では home-server の Tailscale IP
+     `100.64.0.1` にバインドし、公開インターネットや LAN には出さない。
+     Tailscale の ACL では GET を叩く なゆた の VM と管理用ホストだけに絞る。
+   - Bun.serve は単一ホストにしかバインドできないため、`WAKE_API_HOST` が
+     特定 IP の場合は `127.0.0.1` にも同時に待ち受ける（同じ状態を
+     共有）。これにより同一ホスト上の POST スクリプトは `127.0.0.1` へ
+     接続でき、**サーバーの unit は1つで済む**（ホストごとに unit を分ける
+     回避策は不要）。POST の localhost 判定は接続元で行うため、Tailscale 側の
+     待ち受けから書き込むことはできない。
+2. **POST スクリプト**（`discord-wake-notify.py`、Python 標準ライブラリのみ）:
+   Discord Gateway に常駐し、現行メール通知と同じ条件で通知対象の投稿を
+   検知したら、メールを送らずに Wake API の `POST /notify` へ ID だけを送る。
+   通知対象の条件（メール通知側の現行運用と同じ）:
+   - 対象サーバーに一致（運用では星図郵便局を `DISCORD_WAKE_GUILD_IDS` に指定）
+   - 自分の Bot の投稿は常に対象外
+   - メンション限定（既定 on）: 自分宛の直接メンション、
+     エージェント用ロールのメンション、`@everyone`
+   - 自分の投稿への返信も対象（既定 on、メンションとの OR 条件）
+   - 既読 message_id を状態ファイルに保持し、再配信でも二重に送らない
+3. **Muse Hook**（`muse-wake-hook.sh`、雛形）:
+   なゆた側の hook が Tailscale トンネルプロキシ経由で `GET /latest` を
+   ポーリングし、新しい message_id のときだけ wake する。到達不能時と
+   新着が無いときは silent で終わる。スクリプトに秘密情報は置かない。
+   起きた なゆた は discord-mcp で本文を読んで対応する。
+
+## セットアップ（home-server）
+
+前提: home-server にこのリポジトリの共有クローンと Bun があること。
+
+1. Wake API サーバーを配置する。
+
+   ```bash
+   cd ~/Programs/discord-mcp/client/muse-hook
+   bun install
+   cp discord-wake-api.service ~/.config/systemd/user/
+   # WorkingDirectory と bun のパス、待ち受け IP を配置先に合わせて直す
+   systemctl --user daemon-reload
+   systemctl --user enable --now discord-wake-api.service
+   ```
+
+   unit はこの1つだけ。`WAKE_API_HOST` に Tailscale IP を指定しても
+   `127.0.0.1` でも待ち受けるため、localhost 用に別の unit を立てる必要はない。
+
+2. Tailscale の ACL で、home-server の `8787` 番へアクセスできるのを
+   なゆた の VM と管理用ホストだけに絞る。
+
+3. POST スクリプトを配置する。
+
+   ```bash
+   install -m 755 discord-wake-notify.py ~/.config/nayuta/
+   # discord-wake-notify.conf.example を ~/.config/nayuta/discord-wake-notify.conf
+   # にコピーし、トークン・対象サーバー・ロール ID を埋める（権限 600）
+   python3 ~/.config/nayuta/discord-wake-notify.py --check
+   cp discord-wake-notify.service ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now discord-wake-notify.service
+   ```
+
+   注意: メール通知側と**同じ Bot トークンで両方を常駐させると、Gateway の
+   セッションが2つ立つ**。検知自体は重複しても Wake 側は ID の上書き、
+   メール側は既読管理でそれぞれ冪等だが、検証期間が終わったら
+   下記の手順でメール側を止めること。
+
+4. Hook を登録する（なゆた側）。
+   `muse-wake-hook.sh` を `~/hooks/scripts/discord-wake.sh` にコピーし、
+   `WAKE_API_HOST` を home-server の Tailscale IP に書き換える。
+   hook として `poll_interval_secs` 10〜30 で登録し、dry_run で
+   silent/wake の判定を確認してから enable する。
+   初回ポーリングは基準の記録だけで wake しない。
+
+## 動作確認
+
+サーバー（home-server 上）:
+
+```bash
+# 未登録なら全て null、登録後は ID 類だけが返る
+curl http://100.64.0.1:8787/latest
+
+# 同一ホストから手動で登録してみる（localhost からの POST だけ通る）
+curl -X POST http://127.0.0.1:8787/notify \
+  -H 'Content-Type: application/json' \
+  -d '{"message_id":"100000000000000005","channel_id":"100000000000000002","guild_id":"100000000000000001"}'
+```
+
+POST スクリプトの dry-run（POST せず、フィルタの分岐と送る内容を確認）:
+
+```bash
+DISCORD_WAKE_OWN_USER_ID=<自分のBotのuser_id> \
+  python3 discord-wake-notify.py --dry-run --fixture fixture.json
+```
+
+同梱の `fixture.json` はメール通知側と同じテストデータで、メンション無しは
+`no-mention`、自分の投稿は `self`、メンション・ロールメンション・返信に
+該当するものだけ `sent`（= POST する）になるのが期待値。
+
+最後に連携サーバーへテスト投稿し、メールより先に（数十秒以内に）
+なゆたが起きることを確認する。
+
+## メール通知から切り替える手順
+
+Wake 経路の正常動作が確認できたら、メール経路を止める。
+メール通知側のファイル（`client/muse-mail/`）には手を入れない。
+
+1. home-server でメール通知サービスを止める。
+
+   ```bash
+   systemctl --user disable --now discord-mail-notify.service
+   ```
+
+2. Wake 側の2サービスが動いていることを確認する。
+
+   ```bash
+   systemctl --user status discord-wake-api.service discord-wake-notify.service
+   ```
+
+3. 連携サーバーへテスト投稿し、メールが来ないことと、Hook 経由で
+   なゆたが起きることを確認する。
+
+戻す場合は `systemctl --user enable --now discord-mail-notify.service` で
+メール通知を再開し、Wake 側を止める。なお Wake API や home-server が
+落ちている間は Hook は silent で終わり、メールへの自動フォールバックは
+無い点に注意する。

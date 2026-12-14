@@ -60,7 +60,7 @@ python3 discord-mail-notify.py --check
 
 ## デプロイ（home-server）
 
-正本はこのリポジトリの `client/muse/`。home-server には下記パスへ配置し、
+正本はこのリポジトリの `client/muse-mail/`。home-server には下記パスへ配置し、
 2026-12-07 に有効化済み:
 
 - スクリプト: `~/.config/nayuta/discord-mail-notify.py`
