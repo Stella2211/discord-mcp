@@ -126,6 +126,8 @@ class Config:
         self.kind = get("DISCORD_MAIL_KIND", "nudge") or "nudge"
         self.mail_notify_path = get(
             "CLAUDE_MAIL_NOTIFY_PATH", str(BASE / "claude-mail-notify.py"))
+        # Wake API（低遅延通知）。空なら無効。設定時はメール送信と並行して POST する
+        self.wake_api_url = get("DISCORD_WAKE_API_URL").strip().rstrip("/")
         self.state_dir = pathlib.Path(
             get("DISCORD_MAIL_STATE_DIR", str(BASE / "discord-mail-notify")))
         self.debug = (get("LOG_LEVEL", "info").lower() == "debug")
@@ -395,6 +397,34 @@ def send_mail(cfg, msg, title, body):
     return "failed"
 
 
+# --- Wake API への POST（低遅延通知、メールと並行する予備経路） ----------------
+
+def post_wake(cfg, msg):
+    """通知対象メッセージの ID だけを Wake API へ知らせる。
+
+    DISCORD_WAKE_API_URL が未設定なら何もしない。失敗しても例外を出さず
+    ログに残すだけにする（メール送信の成否には一切影響させない）。
+    送るのは message_id / channel_id / guild_id だけで、本文・著者名は送らない。
+    """
+    url = getattr(cfg, "wake_api_url", "")
+    if not url:
+        return
+    payload = json.dumps({
+        "message_id": str(msg.get("id") or ""),
+        "channel_id": str(msg.get("channel_id") or ""),
+        "guild_id": str(msg.get("guild_id") or ""),
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url + "/notify", data=payload,
+        headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            resp.read()
+        debug(f"wake api notified: message {msg.get('id')}")
+    except Exception as e:
+        log(f"wake api post failed: {e}")
+
+
 # --- 投稿の振り分け ------------------------------------------------------------
 
 class Processor:
@@ -541,6 +571,7 @@ class Processor:
             if self.state:
                 self.state.mark_seen(msg.get("id"))
             log(f"notified: message {msg.get('id')} in channel {channel_id} ({status})")
+        post_wake(self.cfg, msg)
         return status
 
 

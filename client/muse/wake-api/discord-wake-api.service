@@ -1,0 +1,19 @@
+[Unit]
+Description=Wake API for Nayuta Discord notifications (ID-only latest endpoint)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 配置先に合わせて WorkingDirectory と bun のパスを書き換えること。
+WorkingDirectory=%h/Programs/discord-mcp/client/muse/wake-api
+ExecStart=%h/.bun/bin/bun src/main.ts
+# 待ち受けは Tailscale IP のみ（LAN や全インターフェースには出さない）。
+Environment=WAKE_API_HOST=100.70.37.112
+Environment=WAKE_API_PORT=8787
+Environment=WAKE_API_STATE_PATH=%h/.local/state/discord-wake-api/wake-state.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

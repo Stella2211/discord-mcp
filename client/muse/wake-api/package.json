@@ -1,0 +1,12 @@
+{
+    "dependencies": {
+        "hono": "^4.11.4"
+    },
+    "name": "@discord-mcp/wake-api",
+    "private": true,
+    "scripts": {
+        "start": "bun src/main.ts",
+        "typecheck": "tsc --noEmit -p ."
+    },
+    "type": "module"
+}

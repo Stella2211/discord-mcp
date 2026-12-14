@@ -1,0 +1,96 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createApp } from "../src/app";
+
+const MESSAGE_ID = "100000000000000005";
+const CHANNEL_ID = "100000000000000002";
+const GUILD_ID = "100000000000000001";
+const FIXED_NOW = new Date("2026-12-14T10:00:00.000Z");
+
+function setup(remote: { address: string | undefined }) {
+  const dir = mkdtempSync(join(tmpdir(), "wake-api-test-"));
+  const statePath = join(dir, "wake-state.json");
+  const app = createApp({
+    statePath,
+    now: () => FIXED_NOW,
+    remoteAddress: () => remote.address,
+  });
+  return { app, statePath };
+}
+
+function post(app: ReturnType<typeof createApp>, payload: unknown) {
+  return app.request("/notify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+describe("wake-api", () => {
+  test("初期状態の GET /latest は全フィールド null を返す", async () => {
+    const { app } = setup({ address: "127.0.0.1" });
+    const res = await app.request("/latest");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      message_id: null,
+      channel_id: null,
+      guild_id: null,
+      detected_at: null,
+    });
+  });
+
+  test("localhost 以外からの POST /notify は 403 で拒否し、状態を変えない", async () => {
+    const { app } = setup({ address: "100.70.37.112" });
+    const res = await post(app, { message_id: MESSAGE_ID, channel_id: CHANNEL_ID, guild_id: GUILD_ID });
+    expect(res.status).toBe(403);
+    const latest = (await (await app.request("/latest")).json()) as { message_id: string | null };
+    expect(latest.message_id).toBeNull();
+  });
+
+  test("接続元が取れない場合の POST /notify も拒否する", async () => {
+    const { app } = setup({ address: undefined });
+    const res = await post(app, { message_id: MESSAGE_ID, channel_id: CHANNEL_ID, guild_id: GUILD_ID });
+    expect(res.status).toBe(403);
+  });
+
+  test("localhost からの POST が GET /latest に反映され、ID 類以外のキーを含まない", async () => {
+    const { app, statePath } = setup({ address: "127.0.0.1" });
+    const res = await post(app, { message_id: MESSAGE_ID, channel_id: CHANNEL_ID, guild_id: GUILD_ID });
+    expect(res.status).toBe(200);
+
+    const latestRes = await app.request("/latest");
+    const latest = (await latestRes.json()) as Record<string, unknown>;
+    expect(Object.keys(latest).sort()).toEqual(["channel_id", "detected_at", "guild_id", "message_id"]);
+    expect(latest).toEqual({
+      message_id: MESSAGE_ID,
+      channel_id: CHANNEL_ID,
+      guild_id: GUILD_ID,
+      detected_at: FIXED_NOW.toISOString(),
+    });
+
+    // 状態ファイルにも本文・著者名に相当するキーが無いことを確かめる。
+    const saved = JSON.parse(readFileSync(statePath, "utf8")) as Record<string, unknown>;
+    expect(Object.keys(saved).sort()).toEqual(["channel_id", "detected_at", "guild_id", "message_id"]);
+  });
+
+  test("状態は再起動（アプリ作り直し）をまたいで保持される", async () => {
+    const remote = { address: "127.0.0.1" };
+    const first = setup(remote);
+    await post(first.app, { message_id: MESSAGE_ID, channel_id: CHANNEL_ID, guild_id: GUILD_ID });
+    const second = createApp({ statePath: first.statePath, remoteAddress: () => remote.address });
+    const latest = (await (await second.request("/latest")).json()) as Record<string, unknown>;
+    expect(latest.message_id).toBe(MESSAGE_ID);
+  });
+
+  test("不正な POST ボディは 400", async () => {
+    const { app } = setup({ address: "::1" });
+    expect((await post(app, { message_id: "abc", channel_id: CHANNEL_ID, guild_id: GUILD_ID })).status).toBe(400);
+    expect((await post(app, { channel_id: CHANNEL_ID, guild_id: GUILD_ID })).status).toBe(400);
+    expect((await post(app, { message_id: MESSAGE_ID, channel_id: CHANNEL_ID, guild_id: GUILD_ID, content: "本文" })).status).toBe(200);
+    // content のような余分なフィールドは保存されない。
+    const latest = (await (await app.request("/latest")).json()) as Record<string, unknown>;
+    expect("content" in latest).toBe(false);
+  });
+});

@@ -17,14 +17,20 @@
         "zod": "4.6.7",
       },
     },
+    "client/muse/wake-api": {
+      "name": "@discord-mcp/wake-api",
+      "dependencies": {
+        "hono": "^4.11.4",
+      },
+    },
     "packages/discord": {
       "name": "@discord-mcp/discord",
     },
     "packages/mcp": {
       "name": "@discord-mcp/mcp",
       "dependencies": {
-        "@modelcontextprotocol/server": "2.3.1",
         "@discord-mcp/discord": "workspace:*",
+        "@modelcontextprotocol/server": "2.3.1",
         "agents": "0.28.1",
         "jose": "6.2.17",
         "zod": "4.6.7",
@@ -110,6 +116,8 @@
     "@discord-mcp/mcp": ["@discord-mcp/mcp@workspace:packages/mcp"],
 
     "@discord-mcp/notifier": ["@discord-mcp/notifier@workspace:client/duet"],
+
+    "@discord-mcp/wake-api": ["@discord-mcp/wake-api@workspace:client/muse/wake-api"],
 
     "@emnapi/core": ["@emnapi/core@2.0.0-beta.2", "", { "dependencies": { "@emnapi/wasi-threads": "2.2.0", "tslib": "^2.4.0" } }, "sha512-MzCVoWtcg4Pm2B3je5mMvYMvj3MmBKw+fU7vbsJc9/iT8ip6/eYIHo/Dsm/mr+wsHB6SEyJDuxB09Yy6r/8+4A=="],
 

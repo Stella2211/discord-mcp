@@ -30,5 +30,11 @@ DISCORD_MAIL_NOTIFY_ON_REPLY_TO_ME=false
 DISCORD_MAIL_KIND=nudge
 # CLAUDE_MAIL_NOTIFY_PATH=/home/marimo/.config/nayuta/claude-mail-notify.py
 
+# ---- Wake API（低遅延通知、任意） ----
+# 設定すると、通知対象の ID だけを Wake API サーバーへ POST する（メール送信と並行）。
+# 通知スクリプトと同一ホストで Wake API を動かす場合は localhost でよい。
+# 未設定なら無効。詳細は client/muse/wake-api/README.md
+# DISCORD_WAKE_API_URL=http://127.0.0.1:8787
+
 # debug にすると、知らせなかった理由（self / channel など。本文は出さない）もログに出る
 LOG_LEVEL=info

@@ -24,6 +24,15 @@
 - 依存: Python 3 標準ライブラリのみ（endeavor に websockets が無いため、
   WebSocket クライアントも最小実装を内蔵）。
 
+## 低遅延通知（Wake API、検証中）
+
+メール経路は Muse Mail の取り込みに数分かかるため、低遅延の代替として
+`wake-api/` の Wake API サーバーを用意した。`DISCORD_WAKE_API_URL` を
+設定すると、通知対象の ID だけを Wake API へ POST し、なゆた側の
+Muse Hook がポーリングで検知して起動する。検証期間中はメール送信と
+並行する二重経路で、メール側の挙動は変えていない。
+詳細は `wake-api/README.md` を参照。
+
 ## ループ・重複の防止
 
 - 自分の Bot（READY で取得した user_id）の投稿は常に知らせない。
