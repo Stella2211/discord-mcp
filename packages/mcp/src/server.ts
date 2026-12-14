@@ -4,13 +4,14 @@ import type { AgentBinding } from "./agents";
 import { registerDiscordEvents, type EventCallbacks } from "./events/protocol";
 import { registerAddReaction } from "./tools/add-reaction";
 import { createContext, type ToolContext } from "./tools/common";
+import { registerGetAttachment } from "./tools/get-attachment";
 import { registerListChannels } from "./tools/list-channels";
 import { registerListGuilds } from "./tools/list-guilds";
 import { registerReadMessages } from "./tools/read-messages";
 import { registerEditMessage, registerReplyToMessage, registerSendMessage } from "./tools/send";
 import { registerSearchMessages } from "./tools/search-messages";
 
-// 8ツールを登録する。読み取り4つ（list_guilds, list_channels, read_messages, search_messages）と、
+// 9ツールを登録する。読み取り5つ（list_guilds, list_channels, read_messages, search_messages, get_attachment）と、
 // 書き込み4つ（send_message, reply_to_message, edit_message, add_reaction）。
 // 使う Bot は接続者から決まる（AGENTS_JSON のバインディング。agents.ts）。ツールの入力では選べない。
 // AGENTS_JSON が無い構成では従来どおり DISCORD_BOT_TOKEN の単一 Bot
@@ -21,6 +22,7 @@ export function createServer(env: Env, rest?: Rest, agent?: AgentBinding, events
   registerListChannels(server, ctx);
   registerReadMessages(server, ctx);
   registerSearchMessages(server, ctx);
+  registerGetAttachment(server, ctx);
   registerSendMessage(server, ctx);
   registerReplyToMessage(server, ctx);
   registerEditMessage(server, ctx);
