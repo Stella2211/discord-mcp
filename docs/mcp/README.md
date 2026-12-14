@@ -8,14 +8,17 @@ Cloudflare Workers で動くリモートMCPサーバー。claude.ai のカスタ
 | --- | --- | --- |
 | `list_guilds` | Bot が入っているサーバー（guild_id と名前） | 読み取り |
 | `list_channels` | チャンネルと進行中のスレッド。Bot が読めるか・送れるか・リアクションできるか。既定では Bot から見えないチャンネルを出さない（`include_hidden: true` で出す） | 読み取り |
-| `read_messages` | チャンネル／スレッドのメッセージ（古い順、1〜100件、before/after/around。添付・埋め込みの画像は URL・ファイル名・サイズも返す） | 読み取り |
-| `search_messages` | サーバー内の検索（語・投稿者・チャンネル・メンション・添付の種類・日付、25件ずつ。結果には画像の URL も付く） | 読み取り |
+| `read_messages` | チャンネル／スレッドのメッセージ（古い順、1〜100件、before/after/around。添付はID・名前・種類・サイズ、添付・埋め込みの画像は従来どおりURLも返す） | 読み取り |
+| `search_messages` | サーバー内の検索（語・投稿者・チャンネル・メンション・添付の種類・日付、25件ずつ。添付メタデータと画像の URL も付く） | 読み取り |
+| `get_attachment` | 指定メッセージの添付一覧、または添付ID1件の期限付きDiscord CDN URL（動画・PDFなども可） | 読み取り |
 | `send_message` | チャンネル／スレッドに投稿 | 書き込み |
 | `reply_to_message` | 特定のメッセージに返信（返信先の投稿者への通知はオン・オフできる） | 書き込み |
 | `edit_message` | Bot 自身の投稿の本文を丸ごと置き換える（他人の投稿は編集できない） | 書き込み |
 | `add_reaction` | リアクションを1つ付ける（Unicode の絵文字かカスタム絵文字） | 書き込み |
 
 - 送信系で通知（メンション）が届くのは `mention_user_ids` に書いた人と、返信先の投稿者（`mention_author`）だけ。本文に `@everyone` やロールを書いても通知されない。
+- 添付を入手するには `read_messages` または `search_messages` で添付IDを確認し、`get_attachment` に `channel_id`・`message_id`・`attachment_id` を渡します。IDが不明なら `get_attachment` の `attachment_id` を省略すると添付一覧を取得できます。ファイル本体は返しません。利用するクライアントでURLから取得してください。失効したら同じ添付を再取得し、URLは関係者以外へ共有しないでください。
+
 - 検索で 202（code 110000、索引を作っている途中）が返ったときは、何秒待てばよいかを伝える結果を返す。
 - Discord の利用者が書いたもの（本文・名前）は `<untrusted_discord>` の区切りの内側に置く。
 
@@ -65,7 +68,7 @@ Access アプリの作成（2・3）、シークレット（5）、CI の変数�
 
 6. 下の「デプロイ」のとおりにデプロイし、続けて `bun run smoke`。
 7. claude.ai のコネクタで、URL `https://<ホスト名>/mcp` のカスタムコネクタを追加し、ブラウザでログインする。
-8. ツールの権限：読み取りの4つは Always allow、書き込みの4つは Needs approval にするのがおすすめ（Bot の名前で投稿されるため）。
+8. ツールの権限：読み取りの5つは Always allow、書き込みの4つは Needs approval にするのがおすすめ（Bot の名前で投稿されるため）。
 
 ## 複数 Bot で使う（AGENTS_JSON）
 
