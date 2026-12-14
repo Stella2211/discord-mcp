@@ -6,8 +6,11 @@
 //   WAKE_API_HOST       待ち受けホスト（既定 127.0.0.1。運用では endeavor の Tailscale IP）
 //   WAKE_API_PORT       待ち受けポート（既定 8787）
 //   WAKE_API_STATE_PATH 状態ファイルのパス（既定はこのパッケージ直下の wake-state.json）
+//
+// WAKE_API_HOST が特定 IP の場合、Bun.serve は単一ホストにしかバインド
+// できないため、127.0.0.1 と WAKE_API_HOST の両方に待ち受ける（詳細は server.ts）。
 import { join } from "node:path";
-import { createApp } from "./app";
+import { startWakeApi } from "./server";
 
 const host = process.env.WAKE_API_HOST ?? "127.0.0.1";
 const port = Number(process.env.WAKE_API_PORT ?? "8787");
@@ -17,6 +20,13 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 const statePath = process.env.WAKE_API_STATE_PATH ?? join(import.meta.dir, "..", "wake-state.json");
 
-const app = createApp({ statePath });
-const server = Bun.serve({ hostname: host, port, fetch: app.fetch });
-console.log(`wake-api: listening on http://${host}:${server.port} (state: ${statePath})`);
+let servers: ReturnType<typeof startWakeApi>;
+try {
+  servers = startWakeApi({ host, port, statePath });
+} catch (e) {
+  console.error(`wake-api: ${e instanceof Error ? e.message : String(e)}`);
+  process.exit(1);
+}
+for (const server of servers) {
+  console.log(`wake-api: listening on http://${server.hostname}:${server.port} (state: ${statePath})`);
+}

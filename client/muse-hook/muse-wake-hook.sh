@@ -17,9 +17,16 @@ WAKE_API_PORT="8787"
 STATE_FILE="${HOME}/hooks/state/discord-wake-last-id"
 
 # Tailscale トンネルプロキシ経由で叩く。プロキシの導出は ts-proxy.sh と同じ方式
-# （$HTTPS_PROXY からホストとユーザーを取り、ポートを 3130 に替える）。
+# （$HTTPS_PROXY からホストを取り、ポートを 3130 に替える）。
+# プロキシ資格情報は $HTTPS_PROXY の userinfo（user:token）をそのまま使う。
+# ユーザー名だけを渡すと curl がパスワードの対話プロンプトで止まってしまうため、
+# @ が無い（userinfo が無い）場合は --proxy-user 自体を付けない。
+# 値そのものはスクリプトに書かず、実行時に環境変数から導出するだけ。
 proxy_host=$(printf '%s' "${HTTPS_PROXY:-}" | sed -E 's#^(https?://)([^@/]+@)?([^:/]+):[0-9]+.*#\3#')
-proxy_user=$(printf '%s' "${HTTPS_PROXY:-}" | sed -E 's#^https?://([^:@/]+)[:@].*#\1#')
+proxy_user=""
+if [[ "${HTTPS_PROXY:-}" == *"@"* ]]; then
+  proxy_user=$(printf '%s' "${HTTPS_PROXY}" | sed -E 's#^https?://([^@/]+)@.*#\1#')
+fi
 
 latest=""
 if [ -n "$proxy_host" ]; then
@@ -28,7 +35,7 @@ if [ -n "$proxy_host" ]; then
   if [ -n "$proxy_user" ]; then
     curl_args+=(--proxy-user "$proxy_user")
   fi
-  latest=$(curl "${curl_args[@]}" "http://${WAKE_API_HOST}:${WAKE_API_PORT}/latest" 2>/dev/null) || latest=""
+  latest=$(curl "${curl_args[@]}" "http://${WAKE_API_HOST}:${WAKE_API_PORT}/latest" 2>/dev/null </dev/null) || latest=""
 fi
 
 if [ -z "$latest" ]; then

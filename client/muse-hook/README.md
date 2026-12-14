@@ -21,6 +21,12 @@
      `WAKE_API_STATE_PATH`）。運用では endeavor の Tailscale IP
      `100.70.37.112` にバインドし、公開インターネットや LAN には出さない。
      Tailscale の ACL では GET を叩く なゆた の VM と管理用ホストだけに絞る。
+   - Bun.serve は単一ホストにしかバインドできないため、`WAKE_API_HOST` が
+     特定 IP の場合は `127.0.0.1` にも同時に待ち受ける（同じ状態を
+     共有）。これにより同一ホスト上の POST スクリプトは `127.0.0.1` へ
+     接続でき、**サーバーの unit は1つで済む**（ホストごとに unit を分ける
+     回避策は不要）。POST の localhost 判定は接続元で行うため、Tailscale 側の
+     待ち受けから書き込むことはできない。
 2. **POST スクリプト**（`discord-wake-notify.py`、Python 標準ライブラリのみ）:
    Discord Gateway に常駐し、現行メール通知と同じ条件で通知対象の投稿を
    検知したら、メールを送らずに Wake API の `POST /notify` へ ID だけを送る。
@@ -51,6 +57,9 @@
    systemctl --user daemon-reload
    systemctl --user enable --now discord-wake-api.service
    ```
+
+   unit はこの1つだけ。`WAKE_API_HOST` に Tailscale IP を指定しても
+   `127.0.0.1` でも待ち受けるため、localhost 用に別の unit を立てる必要はない。
 
 2. Tailscale の ACL で、endeavor の `8787` 番へアクセスできるのを
    なゆた の VM と管理用ホストだけに絞る。
