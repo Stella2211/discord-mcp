@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { createRest, type Rest } from "@discord-mcp/discord";
 import type { AgentBinding } from "./agents";
 import { registerDiscordEvents, type EventCallbacks } from "./events/protocol";
+import { registerInbox } from "./inbox/api";
 import { registerAddReaction } from "./tools/add-reaction";
 import { createContext, type ToolContext } from "./tools/common";
 import { registerGetAttachment } from "./tools/get-attachment";
@@ -27,6 +28,7 @@ export function createServer(env: Env, rest?: Rest, agent?: AgentBinding, events
   registerReplyToMessage(server, ctx);
   registerEditMessage(server, ctx);
   registerAddReaction(server, ctx);
+  registerInbox(server, env, agent);
   if (events) registerDiscordEvents(server, events);
   return server;
 }

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { calls, installFakeDiscord, json, restoreFetch } from "./support";
 
 const G = "100000000000000001";
@@ -415,4 +415,47 @@ describe("tools", () => {
     expect(r.text).not.toContain("TOKEN");
     expect((await call("list_guilds", {}, { DISCORD_BOT_TOKEN: "" })).text).toContain("DISCORD_BOT_TOKEN");
   });
+});
+
+test("inbox uses only the signed-in agent and local guild scope without Discord REST", async () => {
+  const relay = "a".repeat(64);
+  const otherRelay = "b".repeat(64);
+  const writeA = mock(async () => {});
+  const writeB = mock(async () => {});
+  const listA = mock(async (_filter: unknown, _guilds: string[], _limit: number) => ({
+    high: 1, last: undefined, messages: [],
+  }));
+  const listB = mock(async () => ({ high: 1, last: undefined, messages: [] }));
+  const settings = {
+    MCP_HOST: "localhost",
+    DEV_AGENT_ID: "account-a",
+    AGENTS_JSON: JSON.stringify({ agents: [
+      { id: "account-a", email: "a@example.com", botTokenEnv: "DISCORD_BOT_TOKEN_A", allowedGuildIds: [G] },
+      { id: "account-b", email: "b@example.com", botTokenEnv: "DISCORD_BOT_TOKEN_B", allowedGuildIds: [G] },
+    ] }),
+    DISCORD_BOT_TOKEN_A: "fixture-a",
+    DISCORD_BOT_TOKEN_B: "fixture-b",
+    MCP_INBOX_RELAY_TOKENS: JSON.stringify({ "account-a": relay, "account-b": otherRelay }),
+    DISCORD_INBOX: { getByName: (name: string) => JSON.parse(name)[0] === "account-a"
+      ? { insert: writeA, list: listA } : { insert: writeB, list: listB } },
+  } as unknown as Partial<Env>;
+  const message = { guild_id: G, channel_id: CH, message_id: MSG, sent_at: new Date().toISOString(), is_mentioned: true };
+  const ingest = (token: string, data: object) => worker.fetch!(
+    new Request("http://localhost:8788/events/inbox", { method: "POST", headers: { Authorization: "Bearer " + token }, body: JSON.stringify(data) }) as never,
+    env(settings), ctx,
+  );
+  expect((await ingest(relay, { ...message, guild_id: G2 })).status).toBe(404);
+  expect((await ingest(relay, { ...message, agent_id: "account-b" })).status).toBe(400);
+  expect((await ingest("c".repeat(64), message)).status).toBe(404);
+  expect((await ingest(relay, message)).status).toBe(204);
+  expect((await ingest(otherRelay, message)).status).toBe(204);
+  expect(writeA).toHaveBeenCalledTimes(1);
+  expect(writeB).toHaveBeenCalledTimes(1);
+  const first = await call("list_inbox_messages", {}, settings);
+  const page = JSON.parse(first.text);
+  expect(Date.parse(page.before) - Date.parse(page.after)).toBe(300_000);
+  expect(listA.mock.calls[0]![1]).toEqual([G]);
+  expect((await call("list_inbox_messages", { position: page.position }, { ...settings, DEV_AGENT_ID: "account-b" })).isError).toBe(true);
+  expect(listB).not.toHaveBeenCalled();
+  expect(calls).toEqual([]);
 });
