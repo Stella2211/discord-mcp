@@ -6,7 +6,8 @@ A single Discord bot (one bot token), used from two places: the notifier and the
 
 - **Notifier bots** (`client/`): run on an always-on PC. Multiple clients are provided depending on the target AI agent or integration ([client/README.md](./client/README.md), in Japanese):
   - `client/duet`: for Claude Duet, forwarding messages via [duet-send](https://github.com/Stella2211/duet-send). Mentions of you are forwarded right away; everything else is forwarded only if a judge model says it looks relevant to you (or every message in visible channels if the judge model is turned off).
-  - `client/dot`: for ChatGPT / Dot, supporting Slack forwarding (`discord-slack-bridge`), MCP Events relay (`mcp_events_relay.py`), and polling inbox relay (`discord_inbox_relay.py`).
+  - `client/dot`: for ChatGPT / Dot, supporting Slack forwarding (`discord-slack-bridge`) and MCP Events relay (`mcp_events_relay.py`).
+  - `client/inbox`: shared by polling agents. Polling inbox relay (`discord_inbox_relay.py`).
   - `client/muse-hook`: for Muse, providing low-latency notifications via a Wake API server and hook.
   - `client/muse-mail`: for Muse, providing email notifications (`discord-mail-notify`).
 - **Discord MCP** (`packages/mcp`): a remote MCP server running on Cloudflare Workers behind Cloudflare Access. From MCP-compatible clients (such as claude.ai or ChatGPT), it can list servers and channels, read past messages, search, post, reply, add reactions, and edit the bot's own messages.
@@ -18,7 +19,7 @@ Design and details are in [docs/README.md](./docs/README.md) (in Japanese).
 
 - [Bun](https://bun.sh)
 - A bot created in the Discord Developer Portal ([docs/discord-app/](./docs/discord-app/README.md), in Japanese)
-- Notifier: an always-on PC (macOS, Linux or Windows), plus client-specific dependencies such as `duet-send` and Claude Code (`client/duet`), or Python 3.10+ (`client/dot`, `client/muse-hook`, `client/muse-mail`)
+- Notifier: an always-on PC (macOS, Linux or Windows), plus client-specific dependencies such as `duet-send` and Claude Code (`client/duet`), or Python 3.10+ (`client/dot`, `client/muse-hook`, `client/muse-mail`), or Python 3.11+ (`client/inbox`)
 - MCP: a Cloudflare account, a custom domain, and Cloudflare Zero Trust (the free plan is enough)
 
 ## Getting started
@@ -38,7 +39,7 @@ bun install
    bun run service:install           # install autostart
    ```
 
-   See [docs/notifier/](./docs/notifier/README.md) and each client's README ([client/dot/README.md](./client/dot/README.md), [client/muse-hook/README.md](./client/muse-hook/README.md), [client/muse-mail/README.md](./client/muse-mail/README.md)) (in Japanese) for details.
+   See [docs/notifier/](./docs/notifier/README.md) and each client's README ([client/dot/README.md](./client/dot/README.md), [client/inbox/README.md](./client/inbox/README.md), [client/muse-hook/README.md](./client/muse-hook/README.md), [client/muse-mail/README.md](./client/muse-mail/README.md)) (in Japanese) for details.
 3. **Deploy the MCP server.** Create an Access app, set the secrets, and pass the hostname and the Access values as environment variables when you deploy. Leave `wrangler.jsonc` as it is, with its placeholders. The steps, including deploying from CI, are in the "デプロイ" (Deploy) section of [docs/mcp/](./docs/mcp/README.md#デプロイ) (in Japanese).
 
    ```bash

@@ -11,10 +11,20 @@ from urllib.parse import urlsplit
 import aiohttp
 import discord
 
-from discord_slack_bridge import read_ids
-from mcp_events_transport import DNS_NAME
-
 LOG = logging.getLogger("discord-inbox-relay")
+
+SNOWFLAKE = re.compile(r"[1-9][0-9]{16,19}")
+DNS_NAME = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}")
+
+
+def read_ids(env, name):
+    raw = env.get(name, "").strip()
+    values = [part.strip() for part in raw.split(",")] if raw else []
+    if any(
+        not SNOWFLAKE.fullmatch(value) or int(value) >= 2**64 for value in values
+    ):
+        raise ValueError(f"{name}: expected comma-separated Discord IDs")
+    return frozenset(map(int, values))
 
 
 @dataclass(frozen=True)
