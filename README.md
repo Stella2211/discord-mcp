@@ -19,7 +19,7 @@
 
 - [Bun](https://bun.sh)
 - Discord の Developer Portal で作った Bot（[docs/discord-app/](./docs/discord-app/README.md)）
-- 通知Bot：常駐PC（macOS・Linux・Windows）。使うクライアントに応じて `duet-send` と Claude Code（`client/duet`）、または Python 3.10+（`client/dot` / `client/inbox` / `client/muse-hook` / `client/muse-mail`）
+- 通知Bot：常駐PC（macOS・Linux・Windows）。使うクライアントに応じて `duet-send` と Claude Code（`client/duet`）、または Python 3.10+（`client/dot` / `client/muse-hook` / `client/muse-mail`）、Python 3.11+（`client/inbox`）
 - MCP：Cloudflare アカウント、カスタムドメイン、Cloudflare Zero Trust（無料プランで可）
 
 ## はじめ方
