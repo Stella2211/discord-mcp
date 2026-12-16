@@ -19,7 +19,7 @@ Design and details are in [docs/README.md](./docs/README.md) (in Japanese).
 
 - [Bun](https://bun.sh)
 - A bot created in the Discord Developer Portal ([docs/discord-app/](./docs/discord-app/README.md), in Japanese)
-- Notifier: an always-on PC (macOS, Linux or Windows), plus client-specific dependencies such as `duet-send` and Claude Code (`client/duet`), or Python 3.10+ (`client/dot`, `client/inbox`, `client/muse-hook`, `client/muse-mail`)
+- Notifier: an always-on PC (macOS, Linux or Windows), plus client-specific dependencies such as `duet-send` and Claude Code (`client/duet`), or Python 3.10+ (`client/dot`, `client/muse-hook`, `client/muse-mail`), or Python 3.11+ (`client/inbox`)
 - MCP: a Cloudflare account, a custom domain, and Cloudflare Zero Trust (the free plan is enough)
 
 ## Getting started
