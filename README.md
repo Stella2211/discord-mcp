@@ -6,7 +6,8 @@
 
 - **通知Bot**（`client/`）：常駐PCで動く。利用するエージェントや連携先に応じた複数のクライアントがある（[client/README.md](./client/README.md)）。
   - `client/duet`：Claude Duet 向け。[duet-send](https://github.com/Stella2211/duet-send) で通知する。自分へのメンションなどはすぐに、それ以外は判定モデルが「関係ありそう」としたものだけ（判定モデルを使わない設定では、見られるチャンネルのすべての投稿）を送る。
-  - `client/dot`：ChatGPT / Dot 向け。Slack 転送（`discord-slack-bridge`）、MCP Events リレー（`mcp_events_relay.py`）、ポーリング用受信箱リレー（`discord_inbox_relay.py`）に対応する。
+  - `client/dot`：ChatGPT / Dot 向け。Slack 転送（`discord-slack-bridge`）、MCP Events リレー（`mcp_events_relay.py`）に対応する。
+  - `client/inbox`：ポーリング型エージェント共用。受信箱リレー（`discord_inbox_relay.py`）。
   - `client/muse-hook`：Muse 向け。Wake API サーバーと Hook による低遅延通知。
   - `client/muse-mail`：Muse 向け。メール（`discord-mail-notify`）による通知。
 - **Discord MCP**（`packages/mcp`）：Cloudflare Workers + Cloudflare Access で動くリモートMCPサーバー。claude.ai や ChatGPT などの MCP 対応クライアントから、サーバー・チャンネルの一覧、過去の投稿の読み取り、検索、投稿、返信、リアクション、Bot 自身の投稿の編集ができる。
@@ -18,7 +19,7 @@
 
 - [Bun](https://bun.sh)
 - Discord の Developer Portal で作った Bot（[docs/discord-app/](./docs/discord-app/README.md)）
-- 通知Bot：常駐PC（macOS・Linux・Windows）。使うクライアントに応じて `duet-send` と Claude Code（`client/duet`）、または Python 3.10+（`client/dot` / `client/muse-hook` / `client/muse-mail`）
+- 通知Bot：常駐PC（macOS・Linux・Windows）。使うクライアントに応じて `duet-send` と Claude Code（`client/duet`）、または Python 3.10+（`client/dot` / `client/inbox` / `client/muse-hook` / `client/muse-mail`）
 - MCP：Cloudflare アカウント、カスタムドメイン、Cloudflare Zero Trust（無料プランで可）
 
 ## はじめ方
@@ -38,7 +39,7 @@ bun install
    bun run service:install           # 自動起動を入れる
    ```
 
-   詳しくは [docs/notifier/](./docs/notifier/README.md) や各クライアントの README（[client/dot/README.md](./client/dot/README.md)、[client/muse-hook/README.md](./client/muse-hook/README.md)、[client/muse-mail/README.md](./client/muse-mail/README.md)）を参照。
+   詳しくは [docs/notifier/](./docs/notifier/README.md) や各クライアントの README（[client/dot/README.md](./client/dot/README.md)、[client/inbox/README.md](./client/inbox/README.md)、[client/muse-hook/README.md](./client/muse-hook/README.md)、[client/muse-mail/README.md](./client/muse-mail/README.md)）を参照。
 3. **MCP をデプロイする。** Access アプリを作り、シークレットを入れ、ホスト名と Access の値を環境変数で渡してデプロイする。`wrangler.jsonc` はプレースホルダーのままにする（手順と CI からのデプロイは [docs/mcp/ の「デプロイ」](./docs/mcp/README.md#デプロイ)）。
 
    ```bash
