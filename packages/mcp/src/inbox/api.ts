@@ -91,7 +91,9 @@ export async function handleInbox(request: Request, env: Env, url: URL) {
   return new Response(null, { status: 204 });
 }
 
-type Token = { kind: "page"; filter: Window; limit: number } | { kind: "position"; high: number; mentions: boolean };
+type Token =
+  | { kind: "page"; filter: Window; limit: number; positionAllowed: boolean }
+  | { kind: "position"; high: number; mentions: boolean };
 
 async function keyFor(secret: string, agent: AgentBinding) {
   // Domain-separate signatures from relay authentication and bind them to the OAuth account.
@@ -123,7 +125,7 @@ export function registerInbox(server: McpServer, env: Env, agent?: AgentBinding)
   const guilds = [...agent.allowedGuilds];
   const inbox = env.DISCORD_INBOX.getByName(scope(agent));
   server.registerTool("list_inbox_messages", {
-    description: "Discord 受信箱のメタデータを読む。既定は直近5分。next_cursor で現在のページを読み切ってから position を保存し、次回は position だけで遅延到着を含む新規登録分を読む。本文は read_messages などで取得する。",
+    description: "Discord 受信箱のメタデータを読む。既定は直近5分。next_cursor で現在のページを読み切ってから position を保存し、次回は position だけで遅延到着を含む新規登録分を読む。before を指定した場合は position を返さない。本文は read_messages などで取得する。",
     inputSchema: input,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async (args) => {
@@ -149,9 +151,12 @@ export function registerInbox(server: McpServer, env: Env, agent?: AgentBinding)
     };
     const limit = token?.kind === "page" ? token.limit : (args.limit ?? 100);
     const page = await inbox.list(filter, guilds, limit);
-    const next = page.last && await encode(key, { kind: "page", limit,
+    const positionAllowed = token?.kind === "page" ? token.positionAllowed === true : args.before === undefined;
+    const next = page.last && await encode(key, { kind: "page", limit, positionAllowed,
       filter: { ...filter, high: page.high, last: page.last } });
-    const position = next ? null : await encode(key, { kind: "position", high: page.high, mentions: filter.mentions });
+    const position = !next && positionAllowed
+      ? await encode(key, { kind: "position", high: page.high, mentions: filter.mentions })
+      : null;
     const data = {
       messages: page.messages,
       after: filter.resume === undefined ? new Date(filter.after).toISOString() : null,
