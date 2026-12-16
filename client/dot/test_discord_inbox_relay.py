@@ -1,7 +1,10 @@
 import datetime
+import asyncio
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
+
+import aiohttp
 
 import discord
 
@@ -78,9 +81,13 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
         fetch.assert_awaited_once_with(ref.message_id)
         self.assertTrue(payload["is_mentioned"])
         payload["is_mentioned"] = False
-        fetch.side_effect = TimeoutError
-        await confirm_reply(client, payload, lookup, BOT)
-        self.assertFalse(payload["is_mentioned"])
+        for error in (TimeoutError, aiohttp.ClientConnectionError, OSError):
+            fetch.side_effect = error
+            await confirm_reply(client, payload, lookup, BOT)
+            self.assertFalse(payload["is_mentioned"])
+        fetch.side_effect = asyncio.CancelledError
+        with self.assertRaises(asyncio.CancelledError):
+            await confirm_reply(client, payload, lookup, BOT)
 
     async def test_delivery_does_not_follow_redirects(self):
         url = "https://inbox.example.com/events/inbox"
@@ -101,3 +108,29 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("discord-inbox-relay", "WARNING"):
             await send(session, url, payload)
         session.post.assert_called_once_with(url, json=payload, allow_redirects=False)
+
+    async def test_delivery_retries_transient_failures_only_and_caps_wait(self):
+        url = "https://inbox.example.com/events/inbox"
+        payload, _ = metadata(message(), BOT, {GUILD})
+
+        def outcome(status, headers=None):
+            context = AsyncMock()
+            context.__aenter__.return_value = SimpleNamespace(status=status, headers=headers or {})
+            return context
+
+        session = Mock()
+        session.post.side_effect = [
+            aiohttp.ClientConnectionError(), outcome(429, {"Retry-After": "120"}), outcome(204),
+        ]
+        with patch("discord_inbox_relay.asyncio.sleep", new_callable=AsyncMock) as sleep:
+            await send(session, url, payload)
+        self.assertEqual(session.post.call_count, 3)
+        self.assertEqual([call.args for call in sleep.await_args_list], [(0.5,), (2,)])
+
+        session.post.reset_mock(side_effect=True)
+        session.post.side_effect = [outcome(503)] * 3
+        with self.assertLogs("discord-inbox-relay", "WARNING"):
+            with patch("discord_inbox_relay.asyncio.sleep", new_callable=AsyncMock) as sleep:
+                await send(session, url, payload)
+        self.assertEqual(session.post.call_count, 3)
+        self.assertEqual(sleep.await_count, 2)

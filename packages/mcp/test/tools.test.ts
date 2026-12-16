@@ -423,7 +423,7 @@ test("inbox uses only the signed-in agent and local guild scope without Discord 
   const writeA = mock(async () => {});
   const writeB = mock(async () => {});
   const listA = mock(async (_filter: unknown, _guilds: string[], _limit: number) => ({
-    high: 1, last: undefined, messages: [],
+    high: 1, last: undefined as { id: string; seq: number; time: number } | undefined, messages: [],
   }));
   const listB = mock(async () => ({ high: 1, last: undefined, messages: [] }));
   const settings = {
@@ -455,6 +455,24 @@ test("inbox uses only the signed-in agent and local guild scope without Discord 
   const page = JSON.parse(first.text);
   expect(Date.parse(page.before) - Date.parse(page.after)).toBe(300_000);
   expect(listA.mock.calls[0]![1]).toEqual([G]);
+  expect(page.position).toBeString();
+  const resumed = JSON.parse((await call("list_inbox_messages", { position: page.position }, settings)).text);
+  expect(resumed.order).toBe("insertion");
+  expect(resumed.position).toBeString();
+
+  const before = new Date().toISOString();
+  const historical = await call("list_inbox_messages", { before }, settings);
+  expect(JSON.parse(historical.text).position).toBeNull();
+  listA.mockResolvedValueOnce({
+    high: 2, last: { id: MSG, seq: 1, time: Date.parse(before) - 1 }, messages: [],
+  });
+  const firstHistorical = JSON.parse((await call("list_inbox_messages", { before, limit: 1 }, settings)).text);
+  expect(firstHistorical.next_cursor).toBeString();
+  expect(firstHistorical.position).toBeNull();
+  const lastHistorical = JSON.parse((await call("list_inbox_messages", { cursor: firstHistorical.next_cursor }, settings)).text);
+  expect(lastHistorical.before).toBe(before);
+  expect(lastHistorical.next_cursor).toBeNull();
+  expect(lastHistorical.position).toBeNull();
   expect((await call("list_inbox_messages", { position: page.position }, { ...settings, DEV_AGENT_ID: "account-b" })).isError).toBe(true);
   expect(listB).not.toHaveBeenCalled();
   expect(calls).toEqual([]);

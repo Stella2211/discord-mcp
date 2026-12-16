@@ -85,17 +85,28 @@ async def confirm_reply(client, payload, lookup, bot_id):
                 channel_id, guild_id=int(payload["guild_id"])
             ).fetch_message(message_id)
         payload["is_mentioned"] = target.author.id == bot_id
-    except (discord.HTTPException, TimeoutError):
+    except (discord.HTTPException, aiohttp.ClientError, OSError):
         pass
 
 
 async def send(session, url, payload):
-    try:
-        async with session.post(url, json=payload, allow_redirects=False) as response:
-            if response.status != 204:
-                LOG.warning("Inbox rejected metadata: HTTP %s", response.status)
-    except (aiohttp.ClientError, TimeoutError):
-        LOG.warning("Inbox delivery failed")
+    for attempt in range(3):
+        delay = 0.5 * (attempt + 1)
+        try:
+            async with session.post(url, json=payload, allow_redirects=False) as response:
+                if response.status == 204:
+                    return
+                if attempt == 2 or (response.status != 429 and not 500 <= response.status < 600):
+                    LOG.warning("Inbox rejected metadata: HTTP %s", response.status)
+                    return
+                retry_after = response.headers.get("Retry-After", "")
+                if retry_after.isascii() and retry_after.isdecimal():
+                    delay = min(float(retry_after), 2)
+        except (aiohttp.ClientError, OSError):
+            if attempt == 2:
+                LOG.warning("Inbox delivery failed")
+                return
+        await asyncio.sleep(delay)
 
 
 class InboxRelay(discord.Client):
