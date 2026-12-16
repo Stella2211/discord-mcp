@@ -1,6 +1,7 @@
 import { createMcpHandler } from "agents/mcp/server";
 import { verifyAccess } from "./access";
 import { findAgent, loadAgents, type AgentBinding } from "./agents";
+import { handleInbox } from "./inbox/api";
 import { createServer } from "./server";
 import { eventsForAgent, handleEventsBridge } from "./events/worker-api";
 
@@ -68,6 +69,7 @@ export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/events/bridge") return handleEventsBridge(request, env, url);
+    if (url.pathname === "/events/inbox") return handleInbox(request, env, url);
     const dev = isLocalDev(url, env);
     if (!dev && (!env.MCP_HOST || url.hostname !== env.MCP_HOST)) return notFound();
     if (url.pathname !== "/mcp") return notFound();
