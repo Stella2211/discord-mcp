@@ -1,6 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
 
-export const MAX_WAIT_SECONDS = 600;
 export const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type InboxMessage = {
