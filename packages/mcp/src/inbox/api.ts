@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { loadAgents, type AgentBinding } from "../agents";
 import { snowflakeSchema } from "../tools/common";
-import { MAX_WAIT_SECONDS, type InboxPage, type Window } from "./durable";
+import type { InboxPage, Window } from "./durable";
 
 const timestamp = z.iso.datetime({ offset: true });
 const envelope = z.strictObject({
@@ -95,6 +95,7 @@ async function authenticate(request: Request, agents: AgentBinding[], tokens: Ma
   return matched;
 }
 
+const MAX_WAIT_SECONDS = 600;
 const waitQuery = z.strictObject({
   wait_seconds: z.string().regex(/^(0|[1-9][0-9]{0,2})$/).transform(Number).pipe(z.number().max(MAX_WAIT_SECONDS)).optional(),
   mentions_only: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
