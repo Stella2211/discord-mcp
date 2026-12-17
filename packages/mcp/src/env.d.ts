@@ -6,6 +6,7 @@ declare namespace Cloudflare {
     ALLOWED_EMAIL: string;
     MCP_EVENTS_RELAY_TOKEN?: string;
     MCP_INBOX_RELAY_TOKENS?: string;
+    MCP_INBOX_READ_TOKENS?: string;
     MCP_EVENTS_AGENT_ID?: string;
     MCP_EVENTS_BRIDGE_HOST?: string;
     DEV_BYPASS_ACCESS?: string;

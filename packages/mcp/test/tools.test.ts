@@ -477,3 +477,88 @@ test("inbox uses only the signed-in agent and local guild scope without Discord 
   expect(listB).not.toHaveBeenCalled();
   expect(calls).toEqual([]);
 });
+
+test("HTTP inbox wait isolates credentials, guilds and signed pagination", async () => {
+  const a = "a".repeat(64);
+  const b = "b".repeat(64);
+  const c = "c".repeat(64);
+  const d = "d".repeat(64);
+  const bridge = "e".repeat(64);
+  const bot = "f".repeat(64);
+  const byName = mock((name: string) => ({
+    list: async (filter: { mentions: boolean; last?: unknown }, guilds: string[]) => {
+      const isA = name === JSON.stringify(["a", "a@example.com"]);
+      expect(guilds).toEqual([isA ? G : G2]);
+      return {
+        high: 2,
+        last: !filter.mentions && !filter.last ? { id: MSG, seq: 1, time: Date.now() - 1000 } : undefined,
+        messages: !filter.mentions && !filter.last ? [{ message_id: MSG }] : [],
+      };
+    },
+    fetch: async (_url: string, init: RequestInit) => {
+      const args = JSON.parse(String(init.body));
+      expect(args.waitSeconds).toBe(600);
+      expect(args.filter).toMatchObject({ resume: 2, mentions: true });
+      return Response.json({ high: 2, messages: [] });
+    },
+  }));
+  const settings = {
+    MCP_HOST: "localhost",
+    DISCORD_BOT_TOKEN_A: "fixture-a",
+    DISCORD_BOT_TOKEN_B: bot,
+    MCP_EVENTS_RELAY_TOKEN: bridge,
+    AGENTS_JSON: JSON.stringify({ agents: [
+      { id: "a", email: "a@example.com", botTokenEnv: "DISCORD_BOT_TOKEN_A", allowedGuildIds: [G] },
+      { id: "b", email: "b@example.com", botTokenEnv: "DISCORD_BOT_TOKEN_B", allowedGuildIds: [G2] },
+    ] }),
+    MCP_INBOX_RELAY_TOKENS: JSON.stringify({ a, b }),
+    MCP_INBOX_READ_TOKENS: JSON.stringify({ a: c, b: d }),
+    DISCORD_INBOX: { getByName: byName },
+  } as unknown as Partial<Env>;
+  const request = (path: string, token: string, override: Partial<Env> = {}, method = "GET", host = "localhost") =>
+    worker.fetch!(new Request("http://" + host + ":8788" + path, {
+      method, headers: { Authorization: "Bearer " + token },
+    }) as never, env({ ...settings, ...override }), ctx);
+  const url = "/events/inbox/wait";
+  for (const token of [a, b, bridge, bot, "invalid"]) {
+    const result = await request(url, token);
+    expect(result.status).toBe(404);
+    expect(result.headers.get("cache-control")).toBe("no-store");
+  }
+  for (const value of [a, b, bridge, bot, d]) {
+    expect((await request(url, value, { MCP_INBOX_READ_TOKENS: JSON.stringify({ a: value, b: d }) })).status).toBe(404);
+  }
+  expect((await request(url, c, {}, "POST")).status).toBe(404);
+  expect((await request(url, c, {}, "GET", "example.com")).status).toBe(404);
+  expect((await request(url + "/", c)).status).toBe(404);
+  expect((await request("/events/inbox", c, {}, "POST")).status).toBe(404);
+  expect((await request(url, c, { AGENTS_JSON: JSON.stringify({ agents: [
+    { id: "a", email: "a@example.com", botTokenEnv: "DISCORD_BOT_TOKEN_A" },
+  ] }) })).status).toBe(404);
+  expect(byName).not.toHaveBeenCalled();
+  for (const query of ["wait_seconds=601", "wait_seconds=01", "wait_seconds=-1", "wait_seconds=1.1", "limit=101",
+    "mentions_only=TRUE", "agent_id=b", "position=", "wait_seconds=1&wait_seconds=2"]) {
+    expect((await request(url + "?" + query, c)).status).toBe(400);
+  }
+  const first = await request(url, c);
+  expect(first.status).toBe(200);
+  expect(first.headers.get("cache-control")).toBe("no-store");
+  const mention = await first.json<{ messages: unknown[]; mentions_only: boolean; position: string }>();
+  expect(mention).toMatchObject({ messages: [], mentions_only: true });
+  const position = encodeURIComponent(mention.position);
+  expect((await request(url + "?position=" + position + "&mentions_only=false", c)).status).toBe(400);
+  expect((await request(url + "?position=" + position + "&wait_seconds=0", d)).status).toBe(400);
+  expect((await request(url + "?position=" + position + "&wait_seconds=0", c)).status).toBe(200);
+
+  const pageOne = await (await request(url + "?mentions_only=false&limit=1", c)).json<{
+    mentions_only: boolean; next_cursor: string; position: string | null;
+  }>();
+  expect(pageOne.mentions_only).toBeFalse();
+  expect(pageOne.position).toBeNull();
+  const cursor = encodeURIComponent(pageOne.next_cursor);
+  const pageTwo = await (await request(url + "?cursor=" + cursor, c)).json<{ next_cursor: string | null; position: string }>();
+  expect(pageTwo.next_cursor).toBeNull();
+  expect(pageTwo.position).toBeString();
+  expect((await request(url + "?cursor=" + encodeURIComponent(pageTwo.position), c)).status).toBe(400);
+  expect(calls).toEqual([]);
+});
