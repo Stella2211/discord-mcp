@@ -562,3 +562,120 @@ test("HTTP inbox wait isolates credentials, guilds and signed pagination", async
   expect((await request(url + "?cursor=" + encodeURIComponent(pageTwo.position), c)).status).toBe(400);
   expect(calls).toEqual([]);
 });
+
+test("wait_for_inbox_messages enforces Plan B bounds, cursors, contention and cancellation", async () => {
+  const relay = "a".repeat(64);
+  const msg = { guild_id: G, channel_id: CH, message_id: MSG, sent_at: new Date().toISOString(), is_mentioned: true };
+  let waitCalls = 0;
+  let lastWaitBody: { filter: { mentions: boolean; resume?: number }; waitSeconds: number } | undefined;
+  let lastWaitId: string | null = null;
+  let nextFetchResponse: () => Promise<Response> = async () => Response.json({ high: 3, messages: [msg] });
+  const listMock = mock(async (filter: { mentions: boolean; last?: unknown }, guilds: string[]) => {
+    expect(guilds).toEqual([G]);
+    if (filter.last) return { high: 2, messages: [msg] };
+    if (!filter.mentions) return { high: 2, last: { id: MSG, seq: 1, time: Date.now() - 1000 }, messages: [msg] };
+    return { high: 2, messages: [] };
+  });
+  const cancelMock = mock(async (_id: string) => {});
+  const fetchMock = mock(async (_url: string, init?: RequestInit) => {
+    waitCalls += 1;
+    lastWaitId = new Headers(init?.headers).get("X-Wait-Id");
+    lastWaitBody = JSON.parse(String(init?.body));
+    return nextFetchResponse();
+  });
+  const settings = {
+    MCP_HOST: "localhost",
+    DEV_AGENT_ID: "account-a",
+    AGENTS_JSON: JSON.stringify({ agents: [
+      { id: "account-a", email: "a@example.com", botTokenEnv: "DISCORD_BOT_TOKEN_A", allowedGuildIds: [G] },
+    ] }),
+    DISCORD_BOT_TOKEN_A: "fixture-a",
+    MCP_INBOX_RELAY_TOKENS: JSON.stringify({ "account-a": relay }),
+    DISCORD_INBOX: { getByName: () => ({ list: listMock, fetch: fetchMock, cancelWait: cancelMock }) },
+  } as unknown as Partial<Env>;
+
+  // 1. Default wait_seconds=45, default mentions_only=true, wakeup with arrival
+  const arrived = await call("wait_for_inbox_messages", {}, settings);
+  expect(arrived.isError).toBeFalsy();
+  expect(waitCalls).toBe(1);
+  expect(lastWaitBody?.waitSeconds).toBe(45);
+  expect(lastWaitBody?.filter).toMatchObject({ mentions: true, resume: 2 });
+  const arrivedData = JSON.parse(arrived.text);
+  expect(arrivedData.messages).toEqual([msg]);
+  expect(arrivedData.mentions_only).toBe(true);
+  expect(arrivedData.position).toBeString();
+
+  // 2. Empty timeout returns success with messages: [] and updated position; wait_seconds=300 allowed with position
+  nextFetchResponse = async () => Response.json({ high: 4, messages: [] });
+  const empty = await call("wait_for_inbox_messages", { position: arrivedData.position, wait_seconds: 300 }, settings);
+  expect(empty.isError).toBeFalsy();
+  expect(lastWaitBody?.waitSeconds).toBe(300);
+  expect(lastWaitBody?.filter).toMatchObject({ mentions: true, resume: 3 });
+  const emptyData = JSON.parse(empty.text);
+  expect(emptyData.messages).toEqual([]);
+  expect(emptyData.position).toBeString();
+
+  // 3. after allowed; wait_seconds=0 skips DO wait and returns immediately
+  const listBeforeAfter = listMock.mock.calls.length;
+  const afterIso = new Date(Date.now() - 60_000).toISOString();
+  const afterRes = await call("wait_for_inbox_messages", { after: afterIso, wait_seconds: 0 }, settings);
+  expect(afterRes.isError).toBeFalsy();
+  expect(listMock.mock.calls.length).toBe(listBeforeAfter + 1);
+  expect(waitCalls).toBe(2);
+
+  // 4. next_cursor returns immediately without calling DO wait; wait_seconds allowed with cursor
+  const pageOne = JSON.parse((await call("wait_for_inbox_messages", { mentions_only: false, limit: 1, wait_seconds: 0 }, settings)).text);
+  expect(pageOne.next_cursor).toBeString();
+  const pageTwo = await call("wait_for_inbox_messages", { cursor: pageOne.next_cursor, wait_seconds: 120 }, settings);
+  expect(pageTwo.isError).toBeFalsy();
+  expect(JSON.parse(pageTwo.text).messages).toEqual([msg]);
+  expect(waitCalls).toBe(2);
+
+  // 5. before and out-of-range wait_seconds are rejected
+  expect((await call("wait_for_inbox_messages", { before: new Date().toISOString() }, settings)).isError).toBe(true);
+  expect((await call("wait_for_inbox_messages", { wait_seconds: 301 }, settings)).isError).toBe(true);
+  expect((await call("wait_for_inbox_messages", { wait_seconds: -1 }, settings)).isError).toBe(true);
+  expect((await call("wait_for_inbox_messages", { wait_seconds: 1.5 }, settings)).isError).toBe(true);
+
+  // 6. Contention (429) returns isError with INBOX_WAIT_BUSY
+  nextFetchResponse = async () => new Response(null, { status: 429 });
+  const busy = await call("wait_for_inbox_messages", { position: emptyData.position }, settings);
+  expect(busy.isError).toBe(true);
+  expect(busy.text).toContain("INBOX_WAIT_BUSY");
+  expect(busy.text).toContain("GET /events/inbox/wait");
+
+  // 7. Direct cancelWait / AbortSignal check
+  const { createServer } = await import("../src/server");
+  const { McpServer } = await import("@modelcontextprotocol/server");
+  const captured: Record<string, (args: unknown, toolCtx: { mcpReq: { signal: AbortSignal } }) => Promise<{ isError?: boolean; content: { text: string }[] }>> = {};
+  const origRegister = McpServer.prototype.registerTool;
+  McpServer.prototype.registerTool = function (this: InstanceType<typeof McpServer>, name: string, _def: unknown, handler: never) {
+    captured[name] = handler;
+    return origRegister.call(this, name, _def as never, handler);
+  } as typeof McpServer.prototype.registerTool;
+  try {
+    createServer(env(settings), undefined, {
+      id: "account-a", email: "a@example.com", botTokenEnv: "DISCORD_BOT_TOKEN_A", token: "fixture-a", configured: true, allowedGuilds: new Set([G]),
+    }, undefined, ctx);
+  } finally {
+    McpServer.prototype.registerTool = origRegister;
+  }
+  const preAborted = new AbortController();
+  preAborted.abort();
+  const waitBeforePreAbort = waitCalls;
+  const abortedRes = await captured["wait_for_inbox_messages"]!({ position: emptyData.position }, { mcpReq: { signal: preAborted.signal } });
+  expect(abortedRes.isError).toBe(true);
+  expect(waitCalls).toBe(waitBeforePreAbort);
+
+  const live = new AbortController();
+  nextFetchResponse = () => new Promise<Response>((resolve) => {
+    setTimeout(() => resolve(new Response(null, { status: 499 })), 20);
+  });
+  const pending = captured["wait_for_inbox_messages"]!({ position: emptyData.position, wait_seconds: 10 }, { mcpReq: { signal: live.signal } });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  live.abort();
+  const liveRes = await pending;
+  expect(liveRes.isError).toBe(true);
+  expect(cancelMock).toHaveBeenCalledTimes(1);
+  expect(cancelMock.mock.calls[0]![0]).toBe(lastWaitId!);
+});
