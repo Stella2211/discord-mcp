@@ -605,11 +605,11 @@ test("wait_for_inbox_messages enforces Plan B bounds, cursors, contention and ca
   expect(arrivedData.mentions_only).toBe(true);
   expect(arrivedData.position).toBeString();
 
-  // 2. Empty timeout returns success with messages: [] and updated position; wait_seconds=300 allowed with position
+  // 2. Empty timeout returns success with messages: [] and updated position; wait_seconds=1200 allowed with position
   nextFetchResponse = async () => Response.json({ high: 4, messages: [] });
-  const empty = await call("wait_for_inbox_messages", { position: arrivedData.position, wait_seconds: 300 }, settings);
+  const empty = await call("wait_for_inbox_messages", { position: arrivedData.position, wait_seconds: 1200 }, settings);
   expect(empty.isError).toBeFalsy();
-  expect(lastWaitBody?.waitSeconds).toBe(300);
+  expect(lastWaitBody?.waitSeconds).toBe(1200);
   expect(lastWaitBody?.filter).toMatchObject({ mentions: true, resume: 3 });
   const emptyData = JSON.parse(empty.text);
   expect(emptyData.messages).toEqual([]);
@@ -633,7 +633,7 @@ test("wait_for_inbox_messages enforces Plan B bounds, cursors, contention and ca
 
   // 5. before and out-of-range wait_seconds are rejected
   expect((await call("wait_for_inbox_messages", { before: new Date().toISOString() }, settings)).isError).toBe(true);
-  expect((await call("wait_for_inbox_messages", { wait_seconds: 301 }, settings)).isError).toBe(true);
+  expect((await call("wait_for_inbox_messages", { wait_seconds: 1201 }, settings)).isError).toBe(true);
   expect((await call("wait_for_inbox_messages", { wait_seconds: -1 }, settings)).isError).toBe(true);
   expect((await call("wait_for_inbox_messages", { wait_seconds: 1.5 }, settings)).isError).toBe(true);
 

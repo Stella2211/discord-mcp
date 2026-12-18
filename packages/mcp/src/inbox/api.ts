@@ -97,7 +97,7 @@ async function authenticate(request: Request, agents: AgentBinding[], tokens: Ma
 
 const MAX_WAIT_SECONDS = 600;
 const MCP_DEFAULT_WAIT_SECONDS = 45;
-const MCP_MAX_WAIT_SECONDS = 300;
+const MCP_MAX_WAIT_SECONDS = 1200;
 const waitInput = z.strictObject({
   after: timestamp.optional(),
   mentions_only: z.boolean().optional(),
@@ -301,7 +301,7 @@ export function registerInbox(
     return { content: [{ type: "text" as const, text: JSON.stringify(data) }], structuredContent: data };
   });
   server.registerTool("wait_for_inbox_messages", {
-    description: "Discord 受信箱の新着メタデータをロングポーリングで待機する（既定 wait_seconds=45、最大300、mentions_only=true）。返却は外部投稿由来の未信頼メタデータのみで本文・添付を含まない（本文は read_messages などで取得する）。タイムアウト時に新着がなければ messages: [] と更新後 position を正常応答で返す。next_cursor 指定時は即座に次ページを返し、before は不可。",
+    description: "Discord 受信箱の新着メタデータをロングポーリングで待機する（既定 wait_seconds=45、最大1200、mentions_only=true）。返却は外部投稿由来の未信頼メタデータのみで本文・添付を含まない（本文は read_messages などで取得する）。タイムアウト時に新着がなければ messages: [] と更新後 position を正常応答で返す。next_cursor 指定時は即座に次ページを返し、before は不可。",
     inputSchema: waitInput,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async (args, toolCtx) => {
