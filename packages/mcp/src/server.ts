@@ -16,7 +16,7 @@ import { registerSearchMessages } from "./tools/search-messages";
 // 書き込み4つ（send_message, reply_to_message, edit_message, add_reaction）。
 // 使う Bot は接続者から決まる（AGENTS_JSON のバインディング。agents.ts）。ツールの入力では選べない。
 // AGENTS_JSON が無い構成では従来どおり DISCORD_BOT_TOKEN の単一 Bot
-export function createServer(env: Env, rest?: Rest, agent?: AgentBinding, events?: EventCallbacks): McpServer {
+export function createServer(env: Env, rest?: Rest, agent?: AgentBinding, events?: EventCallbacks, executionCtx?: ExecutionContext, requestSignal?: AbortSignal): McpServer {
   const ctx: ToolContext = createContext(env, rest ?? createRest({ token: agent ? agent.token : env.DISCORD_BOT_TOKEN }), agent);
   const server = new McpServer({ name: "discord-mcp", version: "0.1.0" });
   registerListGuilds(server, ctx);
@@ -28,7 +28,7 @@ export function createServer(env: Env, rest?: Rest, agent?: AgentBinding, events
   registerReplyToMessage(server, ctx);
   registerEditMessage(server, ctx);
   registerAddReaction(server, ctx);
-  registerInbox(server, env, agent);
+  registerInbox(server, env, agent, executionCtx, requestSignal);
   if (events) registerDiscordEvents(server, events);
   return server;
 }
