@@ -667,15 +667,52 @@ test("wait_for_inbox_messages enforces Plan B bounds, cursors, contention and ca
   expect(abortedRes.isError).toBe(true);
   expect(waitCalls).toBe(waitBeforePreAbort);
 
-  const live = new AbortController();
+  // Deterministic mid-wait abort via SDK mcpReq.signal
+  let signalEntered!: () => void;
+  let releaseFetch!: (res: Response) => void;
+  let enteredFetch = new Promise<void>((resolve) => { signalEntered = resolve; });
   nextFetchResponse = () => new Promise<Response>((resolve) => {
-    setTimeout(() => resolve(new Response(null, { status: 499 })), 20);
+    releaseFetch = resolve;
+    signalEntered();
   });
+  cancelMock.mockImplementationOnce(async (_id: string) => {
+    releaseFetch(new Response(null, { status: 499 }));
+  });
+  const live = new AbortController();
   const pending = captured["wait_for_inbox_messages"]!({ position: emptyData.position, wait_seconds: 10 }, { mcpReq: { signal: live.signal } });
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await enteredFetch;
   live.abort();
   const liveRes = await pending;
   expect(liveRes.isError).toBe(true);
   expect(cancelMock).toHaveBeenCalledTimes(1);
   expect(cancelMock.mock.calls[0]![0]).toBe(lastWaitId!);
+
+  // Deterministic mid-wait HTTP disconnect via Request.signal combined with live mcpReq.signal
+  const reqController = new AbortController();
+  const sdkController = new AbortController();
+  const origRegister2 = McpServer.prototype.registerTool;
+  McpServer.prototype.registerTool = function (this: InstanceType<typeof McpServer>, name: string, _def: unknown, handler: never) {
+    captured[name] = handler;
+    return origRegister2.call(this, name, _def as never, handler);
+  } as typeof McpServer.prototype.registerTool;
+  try {
+    createServer(env(settings), undefined, {
+      id: "account-a", email: "a@example.com", botTokenEnv: "DISCORD_BOT_TOKEN_A", token: "fixture-a", configured: true, allowedGuilds: new Set([G]),
+    }, undefined, ctx, reqController.signal);
+  } finally {
+    McpServer.prototype.registerTool = origRegister2;
+  }
+  enteredFetch = new Promise<void>((resolve) => { signalEntered = resolve; });
+  cancelMock.mockImplementationOnce(async (_id: string) => {
+    releaseFetch(new Response(null, { status: 499 }));
+  });
+  const pendingReq = captured["wait_for_inbox_messages"]!({ position: emptyData.position, wait_seconds: 10 }, { mcpReq: { signal: sdkController.signal } });
+  await enteredFetch;
+  reqController.abort();
+  // Aborting the other signal afterward must not double-cancel
+  sdkController.abort();
+  const reqRes = await pendingReq;
+  expect(reqRes.isError).toBe(true);
+  expect(cancelMock).toHaveBeenCalledTimes(2);
+  expect(cancelMock.mock.calls[1]![0]).toBe(lastWaitId!);
 });

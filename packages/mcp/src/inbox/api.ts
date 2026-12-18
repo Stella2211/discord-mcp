@@ -174,7 +174,10 @@ async function waitForInboxPage(
 
   if (signal?.aborted) return { kind: "status", status: 499 };
   const waitId = crypto.randomUUID();
+  let cancelled = false;
   const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
     const release = inbox.cancelWait(waitId).catch(() => {});
     if (ctx) ctx.waitUntil(release);
   };
@@ -265,7 +268,19 @@ async function formatPage(key: CryptoKey, filter: Omit<Window, "high">, limit: n
   };
 }
 
-export function registerInbox(server: McpServer, env: Env, agent?: AgentBinding, executionCtx?: ExecutionContext) {
+function combineSignals(...signals: (AbortSignal | undefined)[]): AbortSignal | undefined {
+  const present = [...new Set(signals.filter((s): s is AbortSignal => s !== undefined))];
+  if (present.length <= 1) return present[0];
+  return AbortSignal.any(present);
+}
+
+export function registerInbox(
+  server: McpServer,
+  env: Env,
+  agent?: AgentBinding,
+  executionCtx?: ExecutionContext,
+  requestSignal?: AbortSignal,
+) {
   if (!agent?.configured || !agent.allowedGuilds?.size || !env.DISCORD_INBOX) return;
   const secret = tokenMap(env).get(agent.id);
   if (!secret || secret === agent.token) return;
@@ -294,7 +309,8 @@ export function registerInbox(server: McpServer, env: Env, agent?: AgentBinding,
     const key = await keyFor(secret, agent);
     const query = await prepareQuery(key, queryArgs, true);
     if ("error" in query) return error(query.error);
-    const outcome = await waitForInboxPage(inbox, guilds, query, wait_seconds, toolCtx?.mcpReq?.signal, executionCtx);
+    const signal = combineSignals(toolCtx?.mcpReq?.signal, toolCtx?.http?.req?.signal, requestSignal);
+    const outcome = await waitForInboxPage(inbox, guilds, query, wait_seconds, signal, executionCtx);
     if (outcome.kind === "status") {
       if (outcome.status === 429) {
         return error("INBOX_WAIT_BUSY: 受信箱の待機スロットは既に使用中です（HTTP の GET /events/inbox/wait と同じ1スロットを共有）。少し待ってから再試行してください。");
