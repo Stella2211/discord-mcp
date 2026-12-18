@@ -96,6 +96,16 @@ async function authenticate(request: Request, agents: AgentBinding[], tokens: Ma
 }
 
 const MAX_WAIT_SECONDS = 600;
+const MCP_DEFAULT_WAIT_SECONDS = 45;
+const MCP_MAX_WAIT_SECONDS = 300;
+const waitInput = z.strictObject({
+  after: timestamp.optional(),
+  mentions_only: z.boolean().optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+  cursor: z.string().max(2048).optional(),
+  position: z.string().max(2048).optional(),
+  wait_seconds: z.number().int().min(0).max(MCP_MAX_WAIT_SECONDS).optional(),
+});
 const waitQuery = z.strictObject({
   wait_seconds: z.string().regex(/^(0|[1-9][0-9]{0,2})$/).transform(Number).pipe(z.number().max(MAX_WAIT_SECONDS)).optional(),
   mentions_only: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
@@ -132,35 +142,55 @@ export async function handleInboxWait(request: Request, env: Env, url: URL, ctx:
 
   const guilds = [...agent.allowedGuilds!];
   const inbox = env.DISCORD_INBOX.getByName(scope(agent));
-  const { limit, positionAllowed } = query;
+  const outcome = await waitForInboxPage(inbox, guilds, query, wait_seconds, request.signal, ctx);
+  if (outcome.kind === "page") {
+    return Response.json(await formatPage(key, outcome.filter, query.limit, query.positionAllowed, outcome.page), { headers: cache });
+  }
+  if (outcome.status === 429) return new Response(null, { status: 429, headers: { ...cache, "Retry-After": "1" } });
+  return new Response(null, { status: outcome.status, headers: cache });
+}
+
+type WaitOutcome =
+  | { kind: "page"; filter: PreparedQuery["filter"]; page: InboxPage }
+  | { kind: "status"; status: number };
+
+async function waitForInboxPage(
+  inbox: DurableObjectStub<import("./durable").DiscordInbox>,
+  guilds: string[],
+  query: PreparedQuery,
+  waitSeconds: number,
+  signal: AbortSignal | undefined,
+  ctx?: ExecutionContext,
+): Promise<WaitOutcome> {
+  const { limit } = query;
   let { filter } = query;
-  let page: InboxPage | undefined;
-  if (filter.resume === undefined || filter.high !== undefined || wait_seconds === 0) {
-    page = await inbox.list(filter, guilds, limit);
-    if (page.messages.length || filter.high !== undefined || wait_seconds === 0) {
-      return Response.json(await formatPage(key, filter, limit, positionAllowed, page), { headers: cache });
+  if (filter.resume === undefined || filter.high !== undefined || waitSeconds === 0) {
+    const page = await inbox.list(filter, guilds, limit);
+    if (page.messages.length || filter.high !== undefined || waitSeconds === 0) {
+      return { kind: "page", filter, page };
     }
     filter = { ...filter, resume: page.high };
   }
 
-  if (request.signal.aborted) return new Response(null, { status: 499, headers: cache });
+  if (signal?.aborted) return { kind: "status", status: 499 };
   const waitId = crypto.randomUUID();
-  const cancel = () => ctx.waitUntil(inbox.cancelWait(waitId).catch(() => {}));
-  request.signal.addEventListener("abort", cancel, { once: true });
+  const cancel = () => {
+    const release = inbox.cancelWait(waitId).catch(() => {});
+    if (ctx) ctx.waitUntil(release);
+  };
+  signal?.addEventListener("abort", cancel, { once: true });
   let result: Response;
   try {
     // The explicit cancel releases the DO slot even if the platform does not forward the fetch abort.
     result = await inbox.fetch("https://inbox.internal/wait", {
       method: "POST", headers: { "X-Wait-Id": waitId },
-      body: JSON.stringify({ filter, guilds, limit, waitSeconds: wait_seconds }),
+      body: JSON.stringify({ filter, guilds, limit, waitSeconds }),
     });
   } finally {
-    request.signal.removeEventListener("abort", cancel);
+    signal?.removeEventListener("abort", cancel);
   }
-  if (result.status === 429) return new Response(null, { status: 429, headers: { ...cache, "Retry-After": "1" } });
-  if (!result.ok) return new Response(null, { status: result.status, headers: cache });
-  page = await result.json<InboxPage>();
-  return Response.json(await formatPage(key, filter, limit, positionAllowed, page), { headers: cache });
+  if (!result.ok) return { kind: "status", status: result.status };
+  return { kind: "page", filter, page: await result.json<InboxPage>() };
 }
 
 type Token =
@@ -235,24 +265,46 @@ async function formatPage(key: CryptoKey, filter: Omit<Window, "high">, limit: n
   };
 }
 
-export function registerInbox(server: McpServer, env: Env, agent?: AgentBinding) {
+export function registerInbox(server: McpServer, env: Env, agent?: AgentBinding, executionCtx?: ExecutionContext) {
   if (!agent?.configured || !agent.allowedGuilds?.size || !env.DISCORD_INBOX) return;
   const secret = tokenMap(env).get(agent.id);
   if (!secret || secret === agent.token) return;
   const guilds = [...agent.allowedGuilds];
   const inbox = env.DISCORD_INBOX.getByName(scope(agent));
+  const error = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
   server.registerTool("list_inbox_messages", {
     description: "Discord 受信箱のメタデータを読む。既定は直近5分。next_cursor で現在のページを読み切ってから position を保存し、次回は position だけで遅延到着を含む新規登録分を読む。before を指定した場合は position を返さない。本文は read_messages などで取得する。",
     inputSchema: input,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async (args) => {
-    const error = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
     const key = await keyFor(secret, agent);
     const query = await prepareQuery(key, args, false);
     if ("error" in query) return error(query.error);
     const { filter, limit, positionAllowed } = query;
     const page = await inbox.list(filter, guilds, limit);
     const data = await formatPage(key, filter, limit, positionAllowed, page);
+    return { content: [{ type: "text" as const, text: JSON.stringify(data) }], structuredContent: data };
+  });
+  server.registerTool("wait_for_inbox_messages", {
+    description: "Discord 受信箱の新着メタデータをロングポーリングで待機する（既定 wait_seconds=45、最大300、mentions_only=true）。返却は外部投稿由来の未信頼メタデータのみで本文・添付を含まない（本文は read_messages などで取得する）。タイムアウト時に新着がなければ messages: [] と更新後 position を正常応答で返す。next_cursor 指定時は即座に次ページを返し、before は不可。",
+    inputSchema: waitInput,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async (args, toolCtx) => {
+    const { wait_seconds = MCP_DEFAULT_WAIT_SECONDS, ...queryArgs } = args;
+    const key = await keyFor(secret, agent);
+    const query = await prepareQuery(key, queryArgs, true);
+    if ("error" in query) return error(query.error);
+    const outcome = await waitForInboxPage(inbox, guilds, query, wait_seconds, toolCtx?.mcpReq?.signal, executionCtx);
+    if (outcome.kind === "status") {
+      if (outcome.status === 429) {
+        return error("INBOX_WAIT_BUSY: 受信箱の待機スロットは既に使用中です（HTTP の GET /events/inbox/wait と同じ1スロットを共有）。少し待ってから再試行してください。");
+      }
+      if (outcome.status === 499) {
+        return error("INBOX_WAIT_CANCELLED: 待機リクエストが中断されました。");
+      }
+      return error(`受信箱の待機に失敗しました（status=${outcome.status}）。`);
+    }
+    const data = await formatPage(key, outcome.filter, query.limit, query.positionAllowed, outcome.page);
     return { content: [{ type: "text" as const, text: JSON.stringify(data) }], structuredContent: data };
   });
 }

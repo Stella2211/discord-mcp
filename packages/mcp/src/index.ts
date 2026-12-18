@@ -86,7 +86,7 @@ export default {
       if (picked instanceof Response) return picked;
       agent = picked.agent;
     }
-    const handler = createMcpHandler(() => createServer(env, undefined, agent, eventsForAgent(env, agent)), {
+    const handler = createMcpHandler(() => createServer(env, undefined, agent, eventsForAgent(env, agent), ctx), {
       route: "/mcp",
       corsOptions: false,
       allowedHostnames: dev ? ["localhost", "127.0.0.1"] : [env.MCP_HOST],
