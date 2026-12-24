@@ -11,7 +11,7 @@ const config = {
   TARGET_USER_ID: TARGET,
   ALLOWED_GUILD_IDS: [],
   IGNORE_CHANNEL_IDS: [],
-  STRICT_CHANNEL_IDS: [],
+  STRICT_NOTIFY: false,
   KEYWORDS: [],
   INCLUDE_BOT_MESSAGES: false,
   NOTIFY_BOT_MENTIONS: true,
@@ -23,7 +23,7 @@ const config = {
 } as unknown as Config;
 
 function setup(
-  opts: { noModel?: boolean; images?: boolean; fetchImage?: typeof fetch; debug?: string[]; history?: APIMessage[]; absent?: boolean; routes?: Map<string, string>; decide?: (i: DecisionInput) => Promise<{ relevant: boolean; reason: string }> } = {},
+  opts: { noModel?: boolean; images?: boolean; fetchImage?: typeof fetch; debug?: string[]; history?: APIMessage[]; absent?: boolean; routes?: Map<string, string>; strict?: boolean; decide?: (i: DecisionInput) => Promise<{ relevant: boolean; reason: string }> } = {},
 ) {
   const clock = new FakeClock();
   const pushed: string[] = [];
@@ -48,7 +48,7 @@ function setup(
     },
   };
   const n = new Notifier({
-    config: { ...config, ...(opts.images ? { DECISION_IMAGES: true } : {}), DUET_ROUTES: opts.routes } as Config,
+    config: { ...config, ...(opts.images ? { DECISION_IMAGES: true } : {}), DUET_ROUTES: opts.routes, ...(opts.strict ? { STRICT_NOTIFY: true } : {}) } as Config,
     fetchImage: opts.fetchImage,
     rest,
     directory,
@@ -66,6 +66,25 @@ function setup(
 const user = (id: string, name = id) => ({ id, username: name, global_name: null });
 
 describe("Notifier", () => {
+  test("STRICT_NOTIFY: only bot mentions and replies to the bot are pushed, nothing goes to the model", async () => {
+    for (const noModel of [false, true]) {
+      const t = setup({ strict: true, noModel });
+      t.n.botUserId = BOT;
+      await t.n.handleMessage(msg({ mentions: [user(TARGET)] }));
+      await t.n.handleMessage(msg({ content: "ふつうの投稿" }));
+      await t.n.handleMessage(msg({ author: { ...user(OTHER), bot: true }, content: "Bot の投稿" }));
+      t.clock.advance(120_000);
+      await flushPromises();
+      expect(t.pushed).toEqual([]);
+      expect(t.inputs).toEqual([]);
+      await t.n.handleMessage(msg({ mentions: [user(BOT)] }));
+      await t.n.handleMessage(msg({ author: { ...user(OTHER), bot: true }, referenced_message: msg({ author: user(BOT) }) }));
+      expect(t.pushed.length).toBe(2);
+      expect(t.pushed[0]).toContain("Botへのメンション");
+      expect(t.pushed[1]).toContain("Botの投稿への返信");
+      expect(t.n.pendingChannels).toBe(0);
+    }
+  });
   test("a mention is pushed at once with recent context", async () => {
     const before = msg({ content: "前の話" });
     const t = setup({ history: [before] });

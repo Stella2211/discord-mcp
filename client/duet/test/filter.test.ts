@@ -65,29 +65,32 @@ describe("classify", () => {
     expect(classify(msg({ channel_id: "110000000000000999" }), ignore).kind).toBe("ignore");
     expect(classify(msg(), ignore, { parentChannelId: "110000000000000999" })).toEqual({ kind: "ignore", why: "channel" });
   });
-  test("strict channels notify only bot mentions and replies to the bot, from people or bots", () => {
-    const st = { ...s, strictChannelIds: [CHANNEL], includeBotMessages: false, keywords: ["stella"], notifyEveryone: true };
+  test("strictNotify: only bot mentions and replies to the bot, from people or bots", () => {
+    const st = { ...s, strictNotify: true, includeBotMessages: false, notifyBotMentions: false, keywords: ["stella"], notifyEveryone: true };
     const bot = { ...user(OTHER), bot: true };
     expect(classify(msg({ mentions: [user(BOT)] }), st)).toEqual({ kind: "notify", why: "bot_mention" });
     expect(classify(msg({ author: bot, mentions: [user(BOT)] }), st)).toEqual({ kind: "notify", why: "bot_mention" });
     expect(classify(msg({ referenced_message: msg({ author: user(BOT) }) }), st)).toEqual({ kind: "notify", why: "bot_reply" });
     expect(classify(msg({ author: bot, referenced_message: msg({ author: user(BOT) }) }), st)).toEqual({ kind: "notify", why: "bot_reply" });
     expect(classify(msg({ author: user(TARGET), mentions: [user(BOT)] }), st)).toEqual({ kind: "notify", why: "bot_mention" });
-    // それ以外は、本人へのメンション・返信・キーワード・@everyone・ふつうの投稿も無視する
+    // それ以外は、本人へのメンション・返信・ロール・キーワード・@everyone・ふつうの投稿も無視する
     for (const m of [
       msg(),
       msg({ mentions: [user(TARGET)] }),
       msg({ referenced_message: msg({ author: user(TARGET) }) }),
+      msg({ mention_roles: ["400000000000000001"] }),
       msg({ content: "Stella さん", mention_everyone: true }),
       msg({ author: user(TARGET) }),
       msg({ author: user(BOT), mentions: [user(BOT)] }),
     ])
-      expect(classify(m, { ...st, includeSelf: true })).toEqual({ kind: "ignore", why: "strict" });
+      expect(classify(m, { ...st, includeSelf: true }, { targetRoleIds: ["400000000000000001"] })).toEqual({ kind: "ignore", why: "strict" });
     expect(classify(msg({ author: user(BOT) }), { ...st, botUserId: null }).kind).toBe("ignore");
-    // スレッドは親チャンネルで対象になる。ほかのチャンネルと、設定が空のときは今まで通り
-    expect(classify(msg({ channel_id: "110000000000000777" }), st, { parentChannelId: CHANNEL })).toEqual({ kind: "ignore", why: "strict" });
-    expect(classify(msg({ channel_id: "110000000000000777" }), st).kind).toBe("candidate");
-    expect(classify(msg(), { ...s, strictChannelIds: [] }).kind).toBe("candidate");
-    expect(classify(msg({ mentions: [user(TARGET)] }), { ...s, strictChannelIds: [] })).toEqual({ kind: "notify", why: "mention" });
+    // guild・ignore・システムメッセージの判定は strict より前に効く
+    expect(classify(msg({ mentions: [user(BOT)] }), { ...st, allowedGuildIds: ["100000000000000999"] })).toEqual({ kind: "ignore", why: "guild" });
+    expect(classify(msg({ mentions: [user(BOT)] }), { ...st, ignoreChannelIds: [CHANNEL] })).toEqual({ kind: "ignore", why: "channel" });
+    expect(classify(msg({ type: 7, mentions: [user(BOT)] }), st)).toEqual({ kind: "ignore", why: "system" });
+    // 未設定・false のときは今まで通り
+    expect(classify(msg(), { ...s, strictNotify: false }).kind).toBe("candidate");
+    expect(classify(msg({ mentions: [user(TARGET)] }), s)).toEqual({ kind: "notify", why: "mention" });
   });
 });

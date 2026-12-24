@@ -16,13 +16,11 @@ describe("loadConfig", () => {
     expect(c.DECISION_DEBOUNCE_SECONDS).toBe(20);
     expect(c.DUET_TAG).toBe("[Discord]");
   });
-  test("STRICT_CHANNEL_IDS is empty by default and parses a list", async () => {
-    expect((await loadConfig(base)).STRICT_CHANNEL_IDS).toEqual([]);
-    expect((await loadConfig({ ...base, STRICT_CHANNEL_IDS: "110000000000000001, 110000000000000002" })).STRICT_CHANNEL_IDS).toEqual([
-      "110000000000000001",
-      "110000000000000002",
-    ]);
-    expect(loadConfig({ ...base, STRICT_CHANNEL_IDS: "abc" })).rejects.toBeInstanceOf(ConfigError);
+  test("STRICT_NOTIFY is off by default", async () => {
+    expect((await loadConfig(base)).STRICT_NOTIFY).toBe(false);
+    expect((await loadConfig({ ...base, STRICT_NOTIFY: "" })).STRICT_NOTIFY).toBe(false);
+    expect((await loadConfig({ ...base, STRICT_NOTIFY: "true" })).STRICT_NOTIFY).toBe(true);
+    expect(loadConfig({ ...base, STRICT_NOTIFY: "ture" })).rejects.toBeInstanceOf(ConfigError);
   });
   test("empty values count as unset", async () => {
     const c = await loadConfig({ ...base, DECISION_BASE_URL: "", ALLOWED_GUILD_IDS: " ", NOTIFY_EVERYONE: "" });

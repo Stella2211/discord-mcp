@@ -64,8 +64,8 @@ const schema = z.object({
   // 空ならBotが入っている全サーバー
   ALLOWED_GUILD_IDS: idList,
   IGNORE_CHANNEL_IDS: idList,
-  // ここに載せたチャンネルでは、Bot へのメンションと Bot の投稿への返信だけを通知する（それ以外は判定にも回さない）。空なら無効
-  STRICT_CHANNEL_IDS: idList,
+  // true なら、全チャンネルで Bot へのメンションと Bot の投稿への返信だけを通知する（それ以外は判定にも回さない）。未設定なら今まで通り
+  STRICT_NOTIFY: flag(false),
   // 名前などのキーワード。含まれていたらメンションと同じ扱いで通知する
   KEYWORDS: textList,
   INCLUDE_BOT_MESSAGES: flag(false),

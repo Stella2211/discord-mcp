@@ -11,8 +11,8 @@ export interface FilterSettings {
   botUserId: string | null;
   allowedGuildIds: readonly string[];
   ignoreChannelIds: readonly string[];
-  // Bot へのメンションと Bot の投稿への返信だけを通知するチャンネル（スレッドは親チャンネルの指定で一緒に対象になる）
-  strictChannelIds?: readonly string[];
+  // true なら、Bot へのメンションと Bot の投稿への返信だけを通知する（NOTIFY_BOT_MENTIONS・キーワード・本人あての通知などは使わない）
+  strictNotify?: boolean;
   keywords: readonly string[];
   includeBotMessages: boolean;
   notifyBotMentions: boolean;
@@ -34,9 +34,8 @@ export function classify(
   if (s.ignoreChannelIds.includes(msg.channel_id) || (ctx.parentChannelId && s.ignoreChannelIds.includes(ctx.parentChannelId)))
     return { kind: "ignore", why: "channel" };
   if (!USER_MESSAGE_TYPES.has(msg.type)) return { kind: "ignore", why: "system" };
-  const strict = s.strictChannelIds ?? [];
-  if (strict.includes(msg.channel_id) || (ctx.parentChannelId && strict.includes(ctx.parentChannelId))) {
-    // 人でも Bot でも（本人を除く）、Bot へのメンションか Bot の投稿への返信だけを通知する。キーワード・@everyone・判定モデルには回さない
+  if (s.strictNotify) {
+    // 人でも Bot でも、Bot へのメンションか Bot の投稿への返信だけを通知する。キーワード・@everyone・判定モデルには回さない
     if (!s.botUserId || msg.author.id === s.botUserId) return { kind: "ignore", why: "strict" };
     if (msg.mentions.some((u) => u.id === s.botUserId)) return { kind: "notify", why: "bot_mention" };
     if (msg.referenced_message?.author?.id === s.botUserId) return { kind: "notify", why: "bot_reply" };

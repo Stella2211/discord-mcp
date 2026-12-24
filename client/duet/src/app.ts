@@ -86,7 +86,7 @@ export class Notifier {
         botUserId: this.botUserId,
         allowedGuildIds: c.ALLOWED_GUILD_IDS,
         ignoreChannelIds: c.IGNORE_CHANNEL_IDS,
-        strictChannelIds: c.STRICT_CHANNEL_IDS,
+        strictNotify: c.STRICT_NOTIFY,
         keywords: c.KEYWORDS,
         includeBotMessages: c.INCLUDE_BOT_MESSAGES,
         notifyBotMentions: c.NOTIFY_BOT_MENTIONS,
