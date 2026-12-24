@@ -2,7 +2,7 @@
 import type { APIMessage } from "@discord-mcp/discord";
 
 export type Verdict =
-  | { kind: "notify"; why: "mention" | "role_mention" | "reply" | "bot_mention" | "bot_reply" | "everyone" | "keyword" }
+  | { kind: "notify"; why: "mention" | "role_mention" | "reply" | "bot_mention" | "bot_reply" | "channel_all" | "everyone" | "keyword" }
   | { kind: "candidate" }
   | { kind: "ignore"; why: string };
 
@@ -13,6 +13,8 @@ export interface FilterSettings {
   ignoreChannelIds: readonly string[];
   // true なら、Bot へのメンションと Bot の投稿への返信だけを通知する（NOTIFY_BOT_MENTIONS・キーワード・本人あての通知などは使わない）
   strictNotify?: boolean;
+  // ここに載っているチャンネルでは、新規投稿をすべて通知する（Bot・Webhook の投稿も含む。Bot 自身の投稿は除く）。STRICT_NOTIFY より先に効く
+  notifyAllChannelIds?: readonly string[];
   keywords: readonly string[];
   includeBotMessages: boolean;
   notifyBotMentions: boolean;
@@ -34,6 +36,11 @@ export function classify(
   if (s.ignoreChannelIds.includes(msg.channel_id) || (ctx.parentChannelId && s.ignoreChannelIds.includes(ctx.parentChannelId)))
     return { kind: "ignore", why: "channel" };
   if (!USER_MESSAGE_TYPES.has(msg.type)) return { kind: "ignore", why: "system" };
+  if (s.notifyAllChannelIds?.includes(msg.channel_id)) {
+    // Bot 自身の投稿だけは通知しない（Bot 自身のユーザーIDが分からない間も、自分の投稿かどうか決められないので通知しない）
+    if (!s.botUserId || msg.author.id === s.botUserId) return { kind: "ignore", why: "own_bot" };
+    return { kind: "notify", why: "channel_all" };
+  }
   if (s.strictNotify) {
     // 人でも Bot でも、Bot へのメンションか Bot の投稿への返信だけを通知する。キーワード・@everyone・判定モデルには回さない
     if (!s.botUserId || msg.author.id === s.botUserId) return { kind: "ignore", why: "strict" };
@@ -72,6 +79,7 @@ export const WHY_LABEL: Record<Extract<Verdict, { kind: "notify" }>["why"], stri
   reply: "あなたの投稿への返信",
   bot_mention: "Botへのメンション",
   bot_reply: "Botの投稿への返信",
+  channel_all: "全投稿を通知するチャンネル",
   everyone: "@everyone / @here",
   keyword: "キーワード",
 };

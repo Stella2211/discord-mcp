@@ -87,6 +87,7 @@ export class Notifier {
         allowedGuildIds: c.ALLOWED_GUILD_IDS,
         ignoreChannelIds: c.IGNORE_CHANNEL_IDS,
         strictNotify: c.STRICT_NOTIFY,
+        notifyAllChannelIds: c.NOTIFY_ALL_CHANNEL_IDS,
         keywords: c.KEYWORDS,
         includeBotMessages: c.INCLUDE_BOT_MESSAGES,
         notifyBotMentions: c.NOTIFY_BOT_MENTIONS,

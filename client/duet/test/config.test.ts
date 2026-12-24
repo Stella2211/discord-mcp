@@ -22,6 +22,14 @@ describe("loadConfig", () => {
     expect((await loadConfig({ ...base, STRICT_NOTIFY: "true" })).STRICT_NOTIFY).toBe(true);
     await expect(loadConfig({ ...base, STRICT_NOTIFY: "ture" })).rejects.toBeInstanceOf(ConfigError);
   });
+  test("NOTIFY_ALL_CHANNEL_IDS is empty by default and takes a list of IDs", async () => {
+    expect((await loadConfig(base)).NOTIFY_ALL_CHANNEL_IDS).toEqual([]);
+    expect((await loadConfig({ ...base, NOTIFY_ALL_CHANNEL_IDS: "110000000000000001, 110000000000000002" })).NOTIFY_ALL_CHANNEL_IDS).toEqual([
+      "110000000000000001",
+      "110000000000000002",
+    ]);
+    await expect(loadConfig({ ...base, NOTIFY_ALL_CHANNEL_IDS: "notify" })).rejects.toBeInstanceOf(ConfigError);
+  });
   test("empty values count as unset", async () => {
     const c = await loadConfig({ ...base, DECISION_BASE_URL: "", ALLOWED_GUILD_IDS: " ", NOTIFY_EVERYONE: "" });
     expect(c.DECISION_BASE_URL).toBeUndefined();
