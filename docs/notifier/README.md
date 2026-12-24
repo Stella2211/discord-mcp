@@ -111,6 +111,7 @@ bun run service:install   # OS の起動（ログイン）時に自動で起動�
 | `ALLOWED_GUILD_IDS` | 空（全サーバー） | 見るサーバーを限る（カンマ区切り） |
 | `IGNORE_CHANNEL_IDS` | 空 | 見ないチャンネル（カンマ区切り）。スレッドは親チャンネルの指定で外れる |
 | `STRICT_NOTIFY` | 空（false） | true なら、全チャンネルで Bot へのメンションと Bot の投稿への返信だけを通知する。投稿者は人でも Bot でもよい（`INCLUDE_BOT_MESSAGES` に関係なく）。`NOTIFY_BOT_MENTIONS` にも関係なく通知する。本人あてのメンション・返信・ロールメンション・@everyone・キーワード・判定モデル（判定なしの通知を含む）は止まる。`IGNORE_CHANNEL_IDS`・`ALLOWED_GUILD_IDS` は今まで通り先に効き、`DUET_ROUTES` の振り分けも変わらない。本人が見られないチャンネルは今まで通り通知しない。起動失敗などの Bot 自身のお知らせは止まらない |
+| `NOTIFY_ALL_CHANNEL_IDS` | 空 | 「ID,ID,…」で指定したチャンネルでは、新規投稿をすべて通知する。投稿者は人でも Bot・Webhook でもよく、`STRICT_NOTIFY`・`INCLUDE_BOT_MESSAGES` に関係なく効く（スレッドは親ではなくスレッド自身の ID で見る）。Bot 自身の投稿は通知しない。`IGNORE_CHANNEL_IDS`・`ALLOWED_GUILD_IDS` は先に効き、`DUET_ROUTES` の振り分け・本人が見られないチャンネルは今まで通り通知しない。Bot 自身のユーザーIDが分からない起動直後は通知しない。空なら何も変わらない |
 | `KEYWORDS` | 空 | 含まれていたらメンションと同じ扱いで知らせる語（2文字以上、カンマ区切り、大文字小文字は区別しない） |
 | `INCLUDE_BOT_MESSAGES` | `false` | 他の Bot・Webhook の投稿も見る |
 | `NOTIFY_BOT_MENTIONS` | `true` | この Bot へのメンションも知らせる |

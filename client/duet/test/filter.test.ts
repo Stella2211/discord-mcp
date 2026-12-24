@@ -93,4 +93,22 @@ describe("classify", () => {
     expect(classify(msg(), { ...s, strictNotify: false }).kind).toBe("candidate");
     expect(classify(msg({ mentions: [user(TARGET)] }), s)).toEqual({ kind: "notify", why: "mention" });
   });
+  test("notifyAllChannelIds: every post in the listed channels, bots and webhooks included, except the bot's own", () => {
+    const all = { ...s, notifyAllChannelIds: [CHANNEL] };
+    const bot = { ...user(OTHER), bot: true };
+    for (const st of [all, { ...all, strictNotify: true }]) {
+      for (const m of [msg(), msg({ author: bot }), msg({ author: bot, webhook_id: "500000000000000001" }), msg({ content: "通知のみ", author: user(TARGET) })])
+        expect(classify(m, st)).toEqual({ kind: "notify", why: "channel_all" });
+      expect(classify(msg({ author: user(BOT) }), st)).toEqual({ kind: "ignore", why: "own_bot" });
+      expect(classify(msg({ author: user(BOT), mentions: [user(BOT)] }), st)).toEqual({ kind: "ignore", why: "own_bot" });
+      expect(classify(msg({ type: 7 }), st)).toEqual({ kind: "ignore", why: "system" });
+      expect(classify(msg(), { ...st, ignoreChannelIds: [CHANNEL] })).toEqual({ kind: "ignore", why: "channel" });
+    }
+    // 載っていないチャンネルは今まで通り（strict でも、空の設定でも）
+    const other = msg({ channel_id: "110000000000000002" });
+    expect(classify(other, all)).toEqual({ kind: "candidate" });
+    expect(classify(other, { ...all, strictNotify: true })).toEqual({ kind: "ignore", why: "strict" });
+    expect(classify(msg(), { ...s, notifyAllChannelIds: [] })).toEqual({ kind: "candidate" });
+    expect(classify(msg({ author: { ...user(OTHER), bot: true } }), { ...s, notifyAllChannelIds: [] })).toEqual({ kind: "ignore", why: "bot" });
+  });
 });

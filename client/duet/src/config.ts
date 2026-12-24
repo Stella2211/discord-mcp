@@ -66,6 +66,8 @@ const schema = z.object({
   IGNORE_CHANNEL_IDS: idList,
   // true なら、全チャンネルで Bot へのメンションと Bot の投稿への返信だけを通知する（それ以外は判定にも回さない）。未設定なら今まで通り
   STRICT_NOTIFY: flag(false),
+  // ここに載せたチャンネルでは、STRICT_NOTIFY に関係なく新規投稿をすべて通知する（Bot・Webhook の投稿も含む。Bot 自身の投稿は除く）。空なら何もしない
+  NOTIFY_ALL_CHANNEL_IDS: idList,
   // 名前などのキーワード。含まれていたらメンションと同じ扱いで通知する
   KEYWORDS: textList,
   INCLUDE_BOT_MESSAGES: flag(false),
