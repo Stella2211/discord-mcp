@@ -20,7 +20,7 @@ describe("loadConfig", () => {
     expect((await loadConfig(base)).STRICT_NOTIFY).toBe(false);
     expect((await loadConfig({ ...base, STRICT_NOTIFY: "" })).STRICT_NOTIFY).toBe(false);
     expect((await loadConfig({ ...base, STRICT_NOTIFY: "true" })).STRICT_NOTIFY).toBe(true);
-    expect(loadConfig({ ...base, STRICT_NOTIFY: "ture" })).rejects.toBeInstanceOf(ConfigError);
+    await expect(loadConfig({ ...base, STRICT_NOTIFY: "ture" })).rejects.toBeInstanceOf(ConfigError);
   });
   test("empty values count as unset", async () => {
     const c = await loadConfig({ ...base, DECISION_BASE_URL: "", ALLOWED_GUILD_IDS: " ", NOTIFY_EVERYONE: "" });
