@@ -2,7 +2,7 @@
 import type { APIMessage } from "@discord-mcp/discord";
 
 export type Verdict =
-  | { kind: "notify"; why: "mention" | "role_mention" | "reply" | "bot_mention" | "everyone" | "keyword" }
+  | { kind: "notify"; why: "mention" | "role_mention" | "reply" | "bot_mention" | "bot_reply" | "everyone" | "keyword" }
   | { kind: "candidate" }
   | { kind: "ignore"; why: string };
 
@@ -11,6 +11,8 @@ export interface FilterSettings {
   botUserId: string | null;
   allowedGuildIds: readonly string[];
   ignoreChannelIds: readonly string[];
+  // true なら、Bot へのメンションと Bot の投稿への返信だけを通知する（NOTIFY_BOT_MENTIONS・キーワード・本人あての通知などは使わない）
+  strictNotify?: boolean;
   keywords: readonly string[];
   includeBotMessages: boolean;
   notifyBotMentions: boolean;
@@ -32,6 +34,13 @@ export function classify(
   if (s.ignoreChannelIds.includes(msg.channel_id) || (ctx.parentChannelId && s.ignoreChannelIds.includes(ctx.parentChannelId)))
     return { kind: "ignore", why: "channel" };
   if (!USER_MESSAGE_TYPES.has(msg.type)) return { kind: "ignore", why: "system" };
+  if (s.strictNotify) {
+    // 人でも Bot でも、Bot へのメンションか Bot の投稿への返信だけを通知する。キーワード・@everyone・判定モデルには回さない
+    if (!s.botUserId || msg.author.id === s.botUserId) return { kind: "ignore", why: "strict" };
+    if (msg.mentions.some((u) => u.id === s.botUserId)) return { kind: "notify", why: "bot_mention" };
+    if (msg.referenced_message?.author?.id === s.botUserId) return { kind: "notify", why: "bot_reply" };
+    return { kind: "ignore", why: "strict" };
+  }
   if (msg.author.id === s.targetUserId) {
     // 本人の投稿は、Bot へのメンションがあるときだけ通知する（Bot に頼み事をする使い方）。それ以外は無視する
     if (s.notifyBotMentions && s.botUserId && msg.mentions.some((u) => u.id === s.botUserId)) return { kind: "notify", why: "bot_mention" };
@@ -62,6 +71,7 @@ export const WHY_LABEL: Record<Extract<Verdict, { kind: "notify" }>["why"], stri
   role_mention: "あなたのロールへのメンション",
   reply: "あなたの投稿への返信",
   bot_mention: "Botへのメンション",
+  bot_reply: "Botの投稿への返信",
   everyone: "@everyone / @here",
   keyword: "キーワード",
 };

@@ -16,6 +16,12 @@ describe("loadConfig", () => {
     expect(c.DECISION_DEBOUNCE_SECONDS).toBe(20);
     expect(c.DUET_TAG).toBe("[Discord]");
   });
+  test("STRICT_NOTIFY is off by default", async () => {
+    expect((await loadConfig(base)).STRICT_NOTIFY).toBe(false);
+    expect((await loadConfig({ ...base, STRICT_NOTIFY: "" })).STRICT_NOTIFY).toBe(false);
+    expect((await loadConfig({ ...base, STRICT_NOTIFY: "true" })).STRICT_NOTIFY).toBe(true);
+    await expect(loadConfig({ ...base, STRICT_NOTIFY: "ture" })).rejects.toBeInstanceOf(ConfigError);
+  });
   test("empty values count as unset", async () => {
     const c = await loadConfig({ ...base, DECISION_BASE_URL: "", ALLOWED_GUILD_IDS: " ", NOTIFY_EVERYONE: "" });
     expect(c.DECISION_BASE_URL).toBeUndefined();
