@@ -11,9 +11,9 @@
     "cf-typegen": "wrangler types --strict-vars=false"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.3.1",
+    "@modelcontextprotocol/server": "2.4.0",
     "@discord-mcp/discord": "workspace:*",
-    "agents": "0.28.1",
+    "agents": "0.37.1",
     "jose": "6.3.1",
     "zod": "4.6.7"
   },

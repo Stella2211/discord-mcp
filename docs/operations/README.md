@@ -27,6 +27,7 @@
 
 - Renovate（`renovate.json`）。公開から7日たった版だけを入れる（`bunfig.toml` の `minimumReleaseAge` も同じ）。
 - 依存は少なく保つ。Discord のライブラリは使わず、REST と Gateway を自前の小さなクライアントで扱う。
+- `@modelcontextprotocol/server` を 2.6 以降に上げる PR では、2026-07-28 の接続で `events/subscribe`・`events/unsubscribe` が動くことを確かめる（`Mcp-Name` ヘッダーが必須になる。テストは旧プロトコルだけ）。`agents` はこの SDK を版を固定して参照するので、対応する版の `agents` と一緒に上げる。
 
 ## 確認のコマンド
 
