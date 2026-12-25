@@ -42,7 +42,8 @@ export function agentsJsonError(raw: string): string | null {
   return typeof entries === "string" ? entries : null;
 }
 
-// 形が正しければエントリの列、問題があれば理由の文字列を返す
+// 形が正しければエントリの列、問題があれば理由の文字列を返す。
+// 理由は CI のログに出るので、設定した値（id・email・トークン名・サーバーID）を入れず、何番目かで示す
 function parseEntries(raw: string): AgentEntry[] | string {
   let parsed: unknown;
   try {
@@ -59,20 +60,21 @@ function parseEntries(raw: string): AgentEntry[] | string {
   const emails = new Set<string>();
   const tokenEnvs = new Set<string>();
   const entries: AgentEntry[] = [];
-  for (const item of list) {
+  for (const [index, item] of list.entries()) {
+    const at = `agents[${index}]`;
     if (typeof item !== "object" || item === null) return "agents の要素がオブジェクトではない";
     const { id, email, botTokenEnv, allowedGuildIds } = item as Record<string, unknown>;
     if (typeof id !== "string" || !ID_PATTERN.test(id)) return "agent の id は小文字の英数字とハイフンにする";
-    if (typeof email !== "string" || !EMAIL_PATTERN.test(email.trim())) return `agent ${id} の email の形が違う`;
+    if (typeof email !== "string" || !EMAIL_PATTERN.test(email.trim())) return `${at} の email の形が違う`;
     if (typeof botTokenEnv !== "string" || !TOKEN_ENV_PATTERN.test(botTokenEnv)) {
-      return `agent ${id} の botTokenEnv は DISCORD_BOT_TOKEN_<大文字> の形にする`;
+      return `${at} の botTokenEnv は DISCORD_BOT_TOKEN_<大文字> の形にする`;
     }
     const lower = email.trim().toLowerCase();
-    if (ids.has(id)) return `agent の id が重複している: ${id}`;
-    if (emails.has(lower)) return "agent の email が重複している";
-    if (tokenEnvs.has(botTokenEnv)) return `agent ${id} の botTokenEnv が重複している`;
+    if (ids.has(id)) return `${at} の id が重複している`;
+    if (emails.has(lower)) return `${at} の email が重複している`;
+    if (tokenEnvs.has(botTokenEnv)) return `${at} の botTokenEnv が重複している`;
     if (allowedGuildIds !== undefined && (!Array.isArray(allowedGuildIds) || !allowedGuildIds.every((v) => typeof v === "string" && SNOWFLAKE.test(v)))) {
-      return `agent ${id} の allowedGuildIds はサーバーIDの配列にする`;
+      return `${at} の allowedGuildIds はサーバーIDの配列にする`;
     }
     ids.add(id);
     emails.add(lower);

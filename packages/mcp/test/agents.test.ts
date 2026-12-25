@@ -238,3 +238,19 @@ describe("multi-bot routing", () => {
     expect(await status("a@example.com")).toBe(200);
   });
 });
+
+test("検査の理由に設定した値を入れない", () => {
+  const entry = { id: "secret-agent", email: "someone@secret.test", botTokenEnv: "DISCORD_BOT_TOKEN_SECRET" };
+  const bad = [
+    [entry, { ...entry, email: "other@secret.test", botTokenEnv: "DISCORD_BOT_TOKEN_OTHER" }],
+    [entry, { ...entry, id: "secret-two" }],
+    [{ ...entry, email: "secret-not-an-address" }],
+    [{ ...entry, botTokenEnv: "SECRET_NAME" }],
+    [{ ...entry, allowedGuildIds: ["secret"] }],
+  ];
+  for (const agents of bad) {
+    const reason = agentsJsonError(JSON.stringify({ agents }));
+    expect(reason).not.toBeNull();
+    expect(reason!.toLowerCase()).not.toContain("secret");
+  }
+});
