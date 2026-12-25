@@ -94,3 +94,28 @@ describe("wake-api", () => {
     expect("content" in latest).toBe(false);
   });
 });
+
+// remoteAddress を差し替えず、実際のアダプタ（@hono/bun の getConnInfo）を通す。
+// env は Bun.serve の fetch の第2引数（server）の代わり
+describe("POST /notify の接続元の判定（実際のアダプタ）", () => {
+  function notify(env?: unknown) {
+    const dir = mkdtempSync(join(tmpdir(), "wake-api-adapter-"));
+    const app = createApp({ statePath: join(dir, "wake-state.json") });
+    const body = JSON.stringify({ message_id: MESSAGE_ID, channel_id: CHANNEL_ID, guild_id: GUILD_ID });
+    return app.request("/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body }, env as never);
+  }
+  const serverWith = (address: string) => ({ requestIP: () => ({ address, family: "IPv4", port: 50000 }) });
+
+  test("ローカルからは受け付ける", async () => {
+    expect((await notify(serverWith("127.0.0.1"))).status).toBe(200);
+  });
+
+  test("ローカル以外からは 403", async () => {
+    expect((await notify(serverWith("100.64.0.1"))).status).toBe(403);
+  });
+
+  test("接続元の IP が取れないときは 403", async () => {
+    expect((await notify({ requestIP: () => null })).status).toBe(403);
+    expect((await notify()).status).toBe(403);
+  });
+});
