@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { getConnInfo } from "hono/bun";
+import { getConnInfo } from "@hono/bun";
 import type { Context } from "hono";
 import { loadState, saveState, type WakeState } from "./state";
 
