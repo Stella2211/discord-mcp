@@ -89,8 +89,14 @@ export function applyDeployValues(text: string, values: DeployValues): string {
 }
 
 if (import.meta.main) {
-  const values = validate(process.env);
-  const base = await Bun.file(new URL("../wrangler.jsonc", import.meta.url)).text();
-  await Bun.write(new URL(`../${DEPLOY_CONFIG}`, import.meta.url), applyDeployValues(base, values));
-  console.log(`${DEPLOY_CONFIG} を作った（ホスト: ${values.MCP_HOST}${values.AGENTS_JSON ? "、AGENTS_JSON あり" : ""}）`);
+  try {
+    const values = validate(process.env);
+    const base = await Bun.file(new URL("../wrangler.jsonc", import.meta.url)).text();
+    await Bun.write(new URL(`../${DEPLOY_CONFIG}`, import.meta.url), applyDeployValues(base, values));
+    console.log(`${DEPLOY_CONFIG} を作った（ホスト: ${values.MCP_HOST}${values.AGENTS_JSON ? "、AGENTS_JSON あり" : ""}）`);
+  } catch (err) {
+    // 理由には設定した値を入れない。CI はこの接頭辞の行だけをログに出す
+    console.error(`deploy-config: ${err instanceof Error ? err.message : "失敗した"}`);
+    process.exit(1);
+  }
 }

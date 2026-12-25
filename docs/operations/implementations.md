@@ -2,7 +2,8 @@
 
 | ファイル | 役割 |
 | --- | --- |
-| `.github/workflows/ci.yml` | 検査（typecheck・test）と、条件付きの MCP のデプロイ・スモークテスト（デプロイ先の値はリポジトリ変数から） |
+| `.github/workflows/ci.yml` | 検査（typecheck・test）と、条件付きの MCP のデプロイの呼び出し（デプロイ先の値はリポジトリ変数から） |
+| `.github/workflows/deploy-mcp.yml` | MCP のデプロイ・スモークテスト。設定値は `secrets` として受け取り、ログではマスクする |
 | `renovate.json` | 依存の更新の設定 |
 | `bunfig.toml` | `minimumReleaseAge`（7日） |
 | `.gitignore` | `.env*`・`.dev.vars*`（例のファイルを除く）、`node_modules`、`.wrangler`、`packages/mcp/wrangler.deploy.jsonc` |

@@ -1,0 +1,91 @@
+name: deploy-mcp
+# MCP のデプロイとスモークテスト。ci.yml から呼ぶ。
+# 設定値（リポジトリ変数）は secrets として受け取る。secrets の値はジョブの開始時からログでマスクされる（vars の値はされない）
+on:
+  workflow_call:
+    secrets:
+      MCP_HOST:
+        required: false
+      ACCESS_TEAM_DOMAIN:
+        required: false
+      ACCESS_AUD:
+        required: false
+      ALLOWED_GUILD_IDS:
+        required: false
+      AGENTS_JSON:
+        required: false
+      MCP_EVENTS_BRIDGE_HOST:
+        required: false
+      MCP_EVENTS_AGENT_ID:
+        required: false
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: production
+    defaults:
+      run:
+        working-directory: packages/mcp
+    env:
+      MCP_HOST: ${{ secrets.MCP_HOST }}
+      ACCESS_TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
+      ACCESS_AUD: ${{ secrets.ACCESS_AUD }}
+      ALLOWED_GUILD_IDS: ${{ secrets.ALLOWED_GUILD_IDS }}
+      AGENTS_JSON: ${{ secrets.AGENTS_JSON }}
+      MCP_EVENTS_BRIDGE_HOST: ${{ secrets.MCP_EVENTS_BRIDGE_HOST }}
+      MCP_EVENTS_AGENT_ID: ${{ secrets.MCP_EVENTS_AGENT_ID }}
+    steps:
+      # 値の全体は自動でマスクされる。AGENTS_JSON の中のメールアドレスと ID は、それぞれ個別にマスクする
+      - name: 設定値の中のメールアドレスと ID をマスクする
+        working-directory: ${{ github.workspace }}
+        run: |
+          printf '%s\n' "$AGENTS_JSON" "$ALLOWED_GUILD_IDS" | grep -oE '[^"@, ]+@[^"@, ]+|[0-9]{15,21}' | while IFS= read -r part; do
+            echo "::add-mask::$part"
+          done || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 値が1つでも欠けていたら、プレースホルダーのままデプロイしないよう、以降を飛ばす（ジョブは成功のまま）
+      - id: values
+        run: |
+          missing=""
+          [ -n "$MCP_HOST" ] || missing="$missing MCP_HOST"
+          [ -n "$ACCESS_TEAM_DOMAIN" ] || missing="$missing ACCESS_TEAM_DOMAIN"
+          [ -n "$ACCESS_AUD" ] || missing="$missing ACCESS_AUD"
+          if [ -n "$missing" ]; then
+            echo "::warning::MCP のデプロイを飛ばした。リポジトリ変数に${missing} を設定する（docs/mcp/README.md）"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.values.outputs.ready == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - if: steps.values.outputs.ready == 'true'
+        run: bun install --frozen-lockfile
+      # 値を入れた wrangler.deploy.jsonc を作り、それでデプロイする（手元の bun run deploy と同じ）。
+      # wrangler やエラー文は値を途中で切って出すことがあり、その形はマスクできないので、stdout も stderr も決まった形の行だけを出す。
+      # エラーは種類（deploy-config の理由、Cloudflare API のコード、エラー名）だけを残す
+      - if: steps.values.outputs.ready == 'true'
+        shell: bash
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::シークレット CLOUDFLARE_API_TOKEN か CLOUDFLARE_ACCOUNT_ID が空"
+            exit 1
+          fi
+          bun run deploy 2>&1 | sed -nE \
+            -e $'s/\x1b\\[[0-9;]*m//g' \
+            -e '/^(Total Upload|Worker Startup Time|Uploaded|Deployed|Current Version ID|deploy-config: |error: script )/{p;d;}' \
+            -e '/\[code: [0-9]+\]/{s/.*\[code: ([0-9]+)\].*/Cloudflare API error [code: \1]/p;d;}' \
+            -e '/\[ERROR\]/{s/.*/wrangler がエラーを出した（内容は出さない。手元で bun run deploy を実行して確かめる）/p;d;}' \
+            -e 's/^(error|[A-Za-z]*Error)([^A-Za-z].*)?$/\1（内容は出さない）/p'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - if: steps.values.outputs.ready == 'true'
+        run: SMOKE_HOST="$MCP_HOST" bun run smoke

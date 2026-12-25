@@ -1,6 +1,7 @@
 {
     "dependencies": {
-        "hono": "^4.13.27"
+        "@hono/bun": "^1.0.2",
+        "hono": "^5.0.3"
     },
     "name": "@discord-mcp/muse-hook",
     "private": true,
