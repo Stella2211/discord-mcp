@@ -11,7 +11,7 @@
     "eval": "bun scripts/eval.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.8.0",
+    "@anthropic-ai/sdk": "1.22.0",
     "@discord-mcp/discord": "workspace:*",
     "zod": "4.6.7"
   }
