@@ -4,7 +4,7 @@
   "schedule": ["before 9am on monday"],
   "timezone": "Asia/Tokyo",
   "minimumReleaseAge": "7 days",
-  "vulnerabilityAlerts": { "schedule": ["at any time"], "minimumReleaseAge": null },
+  "vulnerabilityAlerts": { "schedule": ["at any time"], "minimumReleaseAge": "3 days" },
   "packageRules": [
     {
       "matchDepTypes": ["devDependencies"],
@@ -15,6 +15,11 @@
     {
       "matchManagers": ["github-actions"],
       "automerge": true
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["digest"],
+      "enabled": false
     },
     {
       "matchDepTypes": ["dependencies"],
