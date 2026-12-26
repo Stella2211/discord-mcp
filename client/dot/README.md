@@ -20,18 +20,20 @@ Discord Gateway で受け取ったサーバー内の新規投稿・返信を、M
 
 ## インストール
 
-リポジトリのルートから、実行ファイルと依存関係をユーザー用のディレクトリに配置します。
+このリポジトリを `~/Programs/discord-mcp` にクローンしておきます。
+systemd はクローン内の `client/dot/discord_mcp_events_bridge.py` を直接実行します。
+Python の仮想環境は Git の管理外に置きます。別の場所にクローンした場合は、
+ユーザー用に配置した unit の `ExecStart` のスクリプトパスを実際の場所に合わせてください。
 
 ```bash
+cd ~/Programs/discord-mcp
 umask 077
 app="$HOME/.local/share/discord-mcp-events-bridge"
 conf="$HOME/.config/dot"
 unit="$HOME/.config/systemd/user"
 mkdir -p "$app" "$conf" "$unit"
-install -m 644 client/dot/discord_mcp_events_bridge.py client/dot/mcp_events_relay.py \
-  client/dot/mcp_events_transport.py client/dot/requirements.txt "$app/"
 uv venv "$app/.venv"
-uv pip install --python "$app/.venv/bin/python" -r "$app/requirements.txt"
+uv pip install --python "$app/.venv/bin/python" -r client/dot/requirements.txt
 [ -e "$conf/discord-mcp-events-bridge.env" ] || \
   install -m 600 client/dot/discord-mcp-events-bridge.env.example "$conf/discord-mcp-events-bridge.env"
 chmod 600 "$conf/discord-mcp-events-bridge.env"
@@ -75,6 +77,38 @@ install -m 644 client/dot/discord-mcp-events-bridge.service "$unit/"
 同じイベント ID で最大 3 回試行します。処理中・直近の配信済み・結果不明の投稿は
 プロセス内で重複排除します。再起動中の投稿や過去ログは取り込みません。
 Dot 側でも投稿 ID で重複を除外してください。
+
+## 更新
+
+Python ファイルだけの更新なら、クローンを更新してサービスを再起動します。コピーは不要です。
+
+```bash
+cd ~/Programs/discord-mcp
+git pull --ff-only
+systemctl --user restart discord-mcp-events-bridge.service
+```
+
+依存関係や unit も変わった場合は、`git pull` の後、再起動の前に次の節の該当する手順を実行します。
+
+## 旧コピー方式からの移行・依存関係や unit の更新
+
+旧コピー方式からの移行時は、更新済みのクローンで以下を一度だけ実行します。
+既存の `~/.config/dot/discord-mcp-events-bridge.env` と仮想環境はそのまま使います。
+移行後の更新では、変更のあった項目だけを反映してから再起動します。
+
+```bash
+cd ~/Programs/discord-mcp
+# requirements.txt の変更を反映
+uv pip install --python "$HOME/.local/share/discord-mcp-events-bridge/.venv/bin/python" \
+  -r client/dot/requirements.txt
+# unit の変更を反映（クローン先が異なる場合は daemon-reload の前に ExecStart を調整）
+install -m 644 client/dot/discord-mcp-events-bridge.service "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user restart discord-mcp-events-bridge.service
+```
+
+移行後は `~/.local/share/discord-mcp-events-bridge/` にコピーした旧スクリプトと
+`requirements.txt` は使いません。同じ場所の `.venv` は引き続き必要です。
 
 ## ローカルテスト
 
