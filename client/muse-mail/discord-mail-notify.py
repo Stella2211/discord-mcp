@@ -216,9 +216,13 @@ def display_name(author, nick=None):
     return "(不明)"
 
 
-def author_name(msg):
+def author_label(msg):
+    author = msg.get("author") or {}
     member = msg.get("member") or {}
-    return display_name(msg.get("author") or {}, member.get("nick"))
+    name = display_name(author, member.get("nick")).replace("|", "／").replace("｜", "／")
+    user_id = clean(author.get("id")) or "(不明)"
+    kind = "・Webhook" if msg.get("webhook_id") else "・Bot" if author.get("bot") else ""
+    return f"user_id {user_id}{kind} | {name}"
 
 
 _MENTION_RE = re.compile(r"<@!?(\d{15,21})>")
@@ -286,7 +290,7 @@ def build_notice(msg, guild_name, channel_name, channel_names=None, role_names=N
         f"Discordの{clean(guild_name, 60)}({guild_id}) | "
         f"#{clean(channel_name, 60)}({channel_id}) に新しい投稿がありました："
     )
-    return f"{header}\n{author_name(msg)}: {message_text(msg, 1500, channel_names, role_names)}"
+    return f"{header}\n{author_label(msg)}: {message_text(msg, 1500, channel_names, role_names)}"
 
 
 def mail_title(channel_name):
