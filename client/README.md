@@ -4,7 +4,7 @@
 通知機能もこのリポジトリでバージョン管理するために設けた。
 
 - `muse-mail/` — なゆた用。Discord の新規投稿をメールで知らせる
-  `discord-mail-notify` が現行（home-server で稼働中）。
+  `discord-mail-notify` が現行（常駐 PC で稼働中）。
 - `muse-hook/` — なゆた用。メールを使わない低遅延通知（Wake API サーバー＋
   POST スクリプト＋Muse Hook）。検証中はこちらが並行稼働し、切り替え後に
   メール経路を止める想定。

@@ -8,7 +8,7 @@
 #
 # 検知方式は既存 notifier に倣い Discord Gateway（WebSocket）常駐。
 # Python 標準ライブラリだけで動くよう、WebSocket クライアントも最小実装を
-# 内蔵している（home-server に websockets ライブラリが無いため）。
+# 内蔵している（常駐 PC に websockets ライブラリが無いため）。
 #
 # 設定は ~/.config/nayuta/discord-mail-notify.conf（KEY=VALUE、systemd の
 # EnvironmentFile と同じ書式）か環境変数で。環境変数が優先。

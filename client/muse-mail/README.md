@@ -23,7 +23,7 @@
   - `--notification-id`: `discord-<message_id>`（send モード側でも二重送信を抑止）
   - `--task-id`: `discord-<guild_id>-<channel_id>`
   - 件名は `[task-nudge] Discord: #<チャンネル名> の新しい投稿` になる。
-- 依存: Python 3 標準ライブラリのみ（home-server に websockets が無いため、
+- 依存: Python 3 標準ライブラリのみ（常駐 PC に websockets が無いため、
   WebSocket クライアントも最小実装を内蔵）。
 
 ## ループ・重複の防止
@@ -60,9 +60,9 @@ DISCORD_MAIL_OWN_USER_ID=111111111111111111 \
 python3 discord-mail-notify.py --check
 ```
 
-## デプロイ（home-server）
+## デプロイ（常駐 PC）
 
-正本はこのリポジトリの `client/muse-mail/`。home-server には下記パスへ配置し、
+正本はこのリポジトリの `client/muse-mail/`。常駐 PC には下記パスへ配置し、
 2026-12-07 に有効化済み:
 
 - スクリプト: `~/.config/nayuta/discord-mail-notify.py`
@@ -80,7 +80,7 @@ python3 discord-mail-notify.py --check
 4. `systemctl --user enable --now discord-mail-notify.service` で常駐開始。
    ログは `journalctl --user -u discord-mail-notify -f`。
    GNOME Keyring のアンロックが必要なのは送信側（claude-mail-notify.py）で、
-   home-server はデスクトップにログインしていれば SSH セッションからも使える
+   常駐 PC はデスクトップにログインしていれば SSH セッションからも使える
    （既存の claude-mail-notify と同じ前提）。
 5. 連携サーバーでテスト投稿し、recipient@example.com にメールが届くことと、
    自分の Bot の投稿では送られないことを確認する。
