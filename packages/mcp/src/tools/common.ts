@@ -172,9 +172,14 @@ export function jumpLink(guildId: string, channelId: string, messageId: string):
   return `https://discord.com/channels/${guildId}/${channelId}/${messageId}`;
 }
 
-export function authorLabel(m: Pick<APIMessage, "author" | "member">): string {
-  const bot = m.author.bot ? "・Bot" : "";
-  return `${clean(displayName(m.author, m.member?.nick), 60)}（user_id ${m.author.id}${bot}）`;
+export function authorLabel(m: Pick<APIMessage, "author" | "member" | "webhook_id">): string {
+  const kind = m.webhook_id ? "・Webhook" : m.author.bot ? "・Bot" : "";
+  // 表示名の括弧と縦線は、返信先の括弧や項目の区切りと見分けられるようにする。
+  const name = displayName(m.author, m.member?.nick)
+    .replace(/[(（]/g, "〔")
+    .replace(/[)）]/g, "〕")
+    .replace(/[|｜]/g, "／");
+  return `user_id ${m.author.id}${kind} | ${name}`;
 }
 
 // <@id> を @表示名(id) に置き換える。メンションされた人の一覧にある人だけ
@@ -195,8 +200,10 @@ export function attachmentLine(a: APIAttachment): string {
 
 export function messageBlock(m: APIMessage, maxChars: number): string {
   const head = [`- message_id ${m.id} | ${jst(m.timestamp)} | ${authorLabel(m)}`];
-  if (m.referenced_message) head.push(`| 返信先 ${m.referenced_message.id}（${clean(displayName(m.referenced_message.author), 40)}）`);
-  else if (m.message_reference?.message_id) head.push(`| 返信先 ${m.message_reference.message_id}`);
+  if (m.referenced_message) {
+    const { id, author, webhook_id } = m.referenced_message;
+    head.push(`| 返信先 ${id}（${authorLabel({ author, webhook_id })}）`);
+  } else if (m.message_reference?.message_id) head.push(`| 返信先 ${m.message_reference.message_id}`);
   if (m.edited_timestamp) head.push("| 編集済み");
   const lines = [head.join(" ")];
   const body = cleanBody(resolveMentions(m), maxChars);
