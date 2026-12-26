@@ -108,9 +108,10 @@ export function registerSearchMessages(server: McpServer, ctx: ToolContext): voi
         const totalKnown = typeof body.total_results === "number";
         const total = totalKnown ? body.total_results : hits.length;
         const outside = [`該当 ${total} 件（おおよそ）。${offset + 1} 件目から ${hits.length} 件を返す。`];
-        if (shown < hits.length) outside.push(`長いので先頭の ${shown} 件だけを表示した。`);
-        if (totalKnown ? offset + hits.length < total : hits.length >= (input.limit ?? 25))
-          outside.push(`続きは offset ${offset + hits.length} で呼ぶ。`);
+        const truncated = shown < hits.length;
+        const hasNextPage = totalKnown ? offset + hits.length < total : hits.length >= query.limit;
+        if (truncated) outside.push(`長いので先頭の ${shown} 件だけを表示した。`);
+        if (truncated || hasNextPage) outside.push(`続きは offset ${offset + shown} で呼ぶ。`);
         if (body.doing_deep_historical_index) outside.push("古いメッセージの索引を作っている途中なので、古い結果が欠けていることがある。");
         return { result: result(outside, text || "(該当なし)"), count: hits.length };
       }),

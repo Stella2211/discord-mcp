@@ -375,6 +375,50 @@ describe("tools", () => {
     expect((await call("search_messages", { guild_id: G })).isError).toBe(true);
   });
 
+  test("search_messages preserves offset paging when a page is fully displayed", async () => {
+    installFakeDiscord({
+      ...routes,
+      [`GET /guilds/${G}/messages/search`]: json({
+        total_results: 7,
+        messages: [[message({ content: "x5" })], [message({ id: "300000000000000002", content: "x6" })]],
+      }),
+    });
+    const r = await call("search_messages", { guild_id: G, content: "x", limit: 2, offset: 4 });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("続きは offset 6 で呼ぶ。");
+    expect(calls.find((c) => c.path.endsWith("/messages/search"))!.query.get("offset")).toBe("4");
+  });
+
+  // offset 0 は次ページあり、5 は最終ページ。長い複数行の本文で表示上限を超える。
+  test.each([0, 5])("search_messages resumes at the first hidden hit after truncation (offset %i)", async (offset) => {
+    const hits = Array.from({ length: 30 }, (_, i) =>
+      message({ id: String(BigInt(MSG) + BigInt(i)), content: "本文\n".repeat(330) }),
+    );
+    installFakeDiscord({
+      ...routes,
+      [`GET /guilds/${G}/messages/search`]: ({ query }) => {
+        const start = Number(query.get("offset"));
+        const messages = hits.slice(start, start + Number(query.get("limit"))).map((hit) => [hit]);
+        return Response.json({ total_results: hits.length, messages });
+      },
+    });
+
+    const args = { guild_id: G, content: "本文", limit: 25 };
+    const page = await call("search_messages", { ...args, offset });
+    expect(page.isError).toBe(false);
+    const shown = (page.text.match(/^- message_id /gm) ?? []).length;
+    expect(shown).toBeGreaterThan(0);
+    expect(shown).toBeLessThan(args.limit);
+    expect(page.text).toContain(`長いので先頭の ${shown} 件だけを表示した。`);
+    const nextOffset = Number(page.text.match(/続きは offset (\d+) で呼ぶ。/)?.[1]);
+    expect(nextOffset).toBe(offset + shown);
+
+    const next = await call("search_messages", { ...args, offset: nextOffset });
+    expect(next.isError).toBe(false);
+    expect(next.text.match(/^- message_id (\d+)/m)?.[1]).toBe(hits[offset + shown]!.id);
+    expect(next.text).not.toContain("続きは");
+  });
+
   test("search_messages omits min_id for a date before the Discord epoch", async () => {
     const r = await call("search_messages", { guild_id: G, content: "x", since: "2015-01-01" });
     expect(r.isError).toBe(false);
