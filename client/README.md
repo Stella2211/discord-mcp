@@ -10,5 +10,5 @@
   メール経路を止める想定。
 - `duet/` — カノン用。現行の通知は `packages/notifier` で、
   将来ここへ寄せる想定。当面は空。
-- `dot/` — メル用。Discord の新規投稿を Slack に転送する [discord-slack-bridge](dot/README.md)。
+- `dot/` — メル用。Discord の新規投稿のメタデータを MCP Events で通知する [discord-mcp-events-bridge](dot/README.md)。
 - `inbox/` — ポーリング型エージェント共用。Discord の新規投稿のメタデータを Worker の受信箱へ送る [discord-inbox-relay](inbox/README.md)。

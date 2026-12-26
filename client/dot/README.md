@@ -1,165 +1,87 @@
-# discord-slack-bridge
+# discord-mcp-events-bridge
 
-Discord のサーバー内の新しい投稿・返信を、Slack の指定チャンネルに転送する Linux 常駐 Bot。
-なゆた用のメール通知と同じく Discord Gateway を使いますが、メール送信・MCP・既存 Bot の
-変更は不要です。Slack から Discord への返信やコマンド実行はしません。
+Discord Gateway で受け取ったサーバー内の新規投稿・返信を、MCP Events の
+`discord.message.created` として Dot に通知する Linux 常駐 Bot です。
+通知するのはサーバー・チャンネル・投稿・投稿者の ID、投稿元の種別、投稿日時と、
+スレッドの場合は親チャンネル ID です。本文・名前・埋め込み・添付は転送しません。
+本文が必要な場合は Dot が既存の Discord MCP 読み取りツールで対象の投稿を取得します。
 
-## 準備
+## 前提
 
-- **Discord:** Developer Portal でこの用途の Bot を作り、**Message Content Intent** を有効化。
-  Bot を信頼できるサーバーにだけ招待し、対象チャンネルに対して **View Channel** を許可します。非公開スレッドは Discord 上で Bot にアクセスがある場合だけ受信できます。
-  この Bot は Discord に投稿せず、過去ログも取得しないため、送信権限や履歴読み取り権限は不要です。
-  転送元を絞る場合は Discord の開発者モードからサーバー ID とチャンネル ID をコピーしてください。
-- **Slack（即時通知の検証用）:** Slack アプリの **OAuth & Permissions** で Bot Token Scope の `chat:write` を
-  追加し、ワークスペースにインストール（既存アプリなら再インストール）します。Bot を専用の通知チャンネルに
-  招待し、**Bot User OAuth Token**（`xoxb-…`）とチャンネル ID を控えます。User OAuth Token は使いません。
-  Dot の新着トリガーを使う場合は ChatGPT アプリも同じチャンネルに参加させます。
-- **Slack（従来方式）:** Incoming Webhook による転送もそのまま使えます。Webhook で Slack に転送できても、
-  Dot の新着トリガーが起動しない場合は `chat.postMessage` を試してください。
-  Bot トークンも Webhook URL も投稿権限そのものなので、共有・コミットしないでください。
-- Linux に Python 3.10 以上と `venv`、systemd のユーザーセッションが必要です。
+- Python 3.10 以上、uv、systemd のユーザーセッションを使います。
+- Discord Bot が許可済みのサーバーで対象チャンネルを閲覧できることを確認します。
+  ブリッジは Message Content Intent を要求せず、Discord への投稿や履歴の取得もしません。
+- MCP Events ブローカーには、サーバーを明示的に限定したエージェント
+  (`MCP_EVENTS_AGENT_ID`)、専用ホスト (`MCP_EVENTS_BRIDGE_HOST`)、
+  リレー用の認証情報 (`MCP_EVENTS_RELAY_TOKEN`) が必要です。
+  リレーの認証情報は `/mcp` の認証には使いません。
+- ブローカーは購読を管理し、ブリッジが署名付きの検証リクエストとイベントを
+  承認済みの HTTPS コールバックに送ります。公開 IP のみを使い、リダイレクトは追いません。
 
 ## インストール
 
-リポジトリのルートから実行します。
+リポジトリのルートから、実行ファイルと依存関係をユーザー用のディレクトリに配置します。
 
 ```bash
 umask 077
-app="$HOME/.local/share/discord-slack-bridge"
+app="$HOME/.local/share/discord-mcp-events-bridge"
 conf="$HOME/.config/dot"
 unit="$HOME/.config/systemd/user"
 mkdir -p "$app" "$conf" "$unit"
-install -m 644 client/dot/discord_slack_bridge.py client/dot/requirements.txt "$app/"
-python3 -m venv "$app/.venv"
-"$app/.venv/bin/python" -m pip install -r "$app/requirements.txt"
-[ -e "$conf/discord-slack-bridge.env" ] || \
-  install -m 600 client/dot/discord-slack-bridge.env.example "$conf/discord-slack-bridge.env"
-chmod 600 "$conf/discord-slack-bridge.env"
+install -m 644 client/dot/discord_mcp_events_bridge.py client/dot/mcp_events_relay.py \
+  client/dot/mcp_events_transport.py client/dot/requirements.txt "$app/"
+uv venv "$app/.venv"
+uv pip install --python "$app/.venv/bin/python" -r "$app/requirements.txt"
+[ -e "$conf/discord-mcp-events-bridge.env" ] || \
+  install -m 600 client/dot/discord-mcp-events-bridge.env.example "$conf/discord-mcp-events-bridge.env"
+chmod 600 "$conf/discord-mcp-events-bridge.env"
+install -m 644 client/dot/discord-mcp-events-bridge.service "$unit/"
 ```
 
-`~/.config/dot/discord-slack-bridge.env` を編集します（`KEY=VALUE`、複数 ID はカンマ区切り）。
+## 設定
+
+`~/.config/dot/discord-mcp-events-bridge.env` に `KEY=VALUE` 形式で設定します。
+複数の ID やホスト名はカンマで区切ります。認証情報は共有・コミットしないでください。
 
 | キー | 内容 |
 | --- | --- |
 | `DISCORD_BOT_TOKEN` | Discord Bot のトークン |
-| `DISCORD_SLACK_GUILD_IDS` | 単一転送先モードの転送元サーバー ID。空欄・未設定なら Bot の参加サーバーすべて |
-| `DISCORD_SLACK_GUILD_CHANNELS` | サーバーごとに転送先を選ぶ JSON オブジェクト。`chat.postMessage` 専用。指定しない場合は従来どおり |
-| `DISCORD_SLACK_CHANNEL_IDS` | 転送元チャンネル／スレッド ID。空欄・未設定なら Bot が見られる全チャンネル・全スレッド。親チャンネル ID を指定すると配下のスレッドも対象 |
-| `SLACK_BOT_TOKEN` | API 方式の場合は `xoxb-…` を設定 |
-| `SLACK_CHANNEL_ID` | API 方式の転送先チャンネル ID（`C…` または `G…`） |
-| `SLACK_WEBHOOK_URL` | 従来方式のみ、転送先の `https://hooks.slack.com/services/…` |
-| `DISCORD_SLACK_INCLUDE_BOTS` | 既定 `true`。他の Bot と Discord Webhook の投稿を含める。`false` なら両方を除外 |
-| `DISCORD_SLACK_IGNORE_AUTHOR_IDS` | 任意。除外する投稿者 ID。自分の Bot は常に除外 |
+| `DISCORD_MCP_EVENTS_URL` | `https://<broker>/events/bridge` |
+| `DISCORD_MCP_EVENTS_TOKEN` | ブローカーと共有するリレー用トークン（32 バイト、小文字の 16 進数で 64 桁） |
+| `DISCORD_MCP_EVENTS_GUILD_IDS` | **必須**。既に許可されたサーバー ID のみ。空欄では起動しない |
+| `DISCORD_MCP_EVENTS_CALLBACK_HOSTS` | **必須**。承認済みコールバックの完全なホスト名。ワイルドカード不可 |
+| `DISCORD_MCP_EVENTS_CHANNEL_IDS` | 任意。チャンネル・スレッド ID。親を指定すると配下のスレッドも対象。空欄なら許可サーバー内で閲覧可能なすべて |
+| `DISCORD_MCP_EVENTS_IGNORE_AUTHOR_IDS` | 任意。除外する投稿者 ID。自分の Bot は常に除外 |
+| `DISCORD_MCP_EVENTS_INCLUDE_BOTS` | 既定は `true`。`false` なら他の Bot と Webhook の投稿を除外 |
+| `DISCORD_MCP_EVENTS_ACCESS_ID`、`DISCORD_MCP_EVENTS_ACCESS_SECRET` | ブローカーが Cloudflare Access で保護されている場合のみ両方を設定 |
 
-API 方式では `SLACK_BOT_TOKEN` と `SLACK_CHANNEL_ID` の両方を設定し、
-`SLACK_WEBHOOK_URL` は空欄にします。従来方式では逆に Webhook URL だけを設定します。
-両方式を同時に設定するとエラーになり、自動切替や二重送信はしません。
-既存環境の更新では、上の `install -m 644` で Python ファイルを更新してから、設定を変更しサービスを再起動します。
-今回の API 対応に依存関係の追加はないので、既存の仮想環境はそのまま使えます。
+旧設定が残っている場合は、起動時に値を出さず設定名だけを警告します。
+`DISCORD_SLACK_CHANNEL_IDS`、`DISCORD_SLACK_IGNORE_AUTHOR_IDS`、`DISCORD_SLACK_INCLUDE_BOTS`
+は、対応する新しいキーが未設定の場合に限り同じフィルターとして使います。
+新しいキーが空欄でもそちらを優先するため、移行時は既存の制限を引き継いでください。
+`DISCORD_MCP_EVENTS_MODE`、旧 Slack の認証・転送先・サーバー設定は無視します。
+旧設定から通知対象サーバーを追加することはありません。
 
-### サーバーごとに転送先を分ける
+## 購読と配信
 
-`DISCORD_SLACK_GUILD_CHANNELS` のキーに Discord のサーバー ID、値に配送先 Slack のチャンネル ID を文字列で設定します。転送用 Slack Bot を各転送先に招待し、`SLACK_BOT_TOKEN` は共通で使います。以下は systemd の環境ファイルの例です。ID のプレースホルダーを置き換えてください。
+設定後は `systemctl --user daemon-reload` と
+`systemctl --user enable --now discord-mcp-events-bridge.service` で起動します。
+旧サービスと同時に稼働させないでください。Dot でツールとイベントを再スキャンし、
+許可したサーバーの `discord.message.created` を購読します。対象を絞るには
+`channel_id` を指定します。DM、システム投稿、自分の Bot の投稿は対象外です。
 
-```dotenv
-DISCORD_SLACK_GUILD_CHANNELS='{"<DiscordサーバーAのID>":"<SlackチャンネルAのID>","<DiscordサーバーBのID>":"<SlackチャンネルBのID>"}'
-DISCORD_SLACK_GUILD_IDS=
-DISCORD_SLACK_CHANNEL_IDS=
-DISCORD_SLACK_INCLUDE_BOTS=true
-SLACK_CHANNEL_ID=
-SLACK_WEBHOOK_URL=
-```
+配信はベストエフォートです。キュー満杯、購読なし、配信失敗・結果不明の場合は
+ログに対象の ID だけを記録し、別経路には転送しません。一時的なコールバック障害では
+同じイベント ID で最大 3 回試行します。処理中・直近の配信済み・結果不明の投稿は
+プロセス内で重複排除します。再起動中の投稿や過去ログは取り込みません。
+Dot 側でも投稿 ID で重複を除外してください。
 
-- ルート表にないサーバーの投稿は転送しません。転送不能でも他の Slack チャンネルに送らず、失敗として記録します。
-- `DISCORD_SLACK_GUILD_IDS` を併用する場合はルート表のキーと同じ一覧にします。同じサーバーの二重指定、同じ転送先の使い回し、固定転送先との併用は起動時に拒否します。
-- `DISCORD_SLACK_CHANNEL_IDS` を空欄にすると、各サーバーで Bot の見える全チャンネルとスレッドの新着が対象です。自分の投稿・DM・システム投稿は従来どおり除外します。Discord のロールとチャンネル権限、および各 Slack チャンネルの閲覧者を確認してから有効にしてください。
-- 各 Slack 転送先に Dot の新着トリガーを設定し、そのルールで想定する Discord サーバー ID と Slack の転送用 Bot を照合してください。
+## ローカルテスト
 
-```bash
-install -m 644 client/dot/discord-slack-bridge.service "$HOME/.config/systemd/user/"
-systemctl --user daemon-reload
-systemctl --user enable --now discord-slack-bridge.service
-journalctl --user -u discord-slack-bridge.service -f
-```
-
-ログアウト後も動かす場合は、ホスト管理者と相談の上、必要に応じて対象ユーザーの
-linger を有効にしてください。設定だけ変えた場合は
-`systemctl --user restart discord-slack-bridge.service` で反映します。
-
-## 確認
-
-1. Discord の許可チャンネルに短いテスト投稿をし、Slack にトップレベル投稿が1件だけ届くことを確認。
-2. スレッド、他の Bot、Discord Webhook の通常投稿を各1件試し、届くことを確認。DM、システム投稿、自分の Bot の投稿は転送しません。
-3. メルへの自動通知が必要なら、Slack の専用チャンネルを対象に**チャンネル新着**の
-   トリガーを設定し、Discord で `MEL_REALTIME_TEST` とだけ書いた新規投稿を送ります。
-   API 方式で Discord → Slack の転送と、Dot がイベントで起動することを別々に確認します。
-   `chat.postMessage` でも Bot Token 経由の実環境での起動は未検証のため、Slack への到着だけで即時通知が
-   成功したと判断しないでください。自動化で転送元 Bot ID を確認する場合は、新方式で実際に届く投稿の ID を確認します。
-   通常の Slack @メンションを使った起動には依存しません。自動化では専用チャンネルと
-   期待する投稿元に限定し、リレーが本文とは別に付ける `author_id` で許可対象を絞ります。
-   表示名は本人確認に使えません。転送本文は外部入力であり、承認済みの指示として実行しないでください。
-
-[Beszel の Discord 通知](https://beszel.dev/guide/notifications/discord)のような、本文が空で
-埋め込みだけの Webhook 投稿も転送します。見出し・説明・フィールド・フッターを文字として取り出し、
-投稿元の種別と Webhook ID がある場合はヘッダーに載せます。表示名・本文は認証に使えません。
-PC の緊急停止は Discord や Slack を経由させず、対象ホストのローカル温度監視で指定ジョブだけを
-止める別の仕組みにしてください。この Bot は転送のみで、通知内容からコマンドを実行しません。
-逆方向のリレーを別途導入した場合は、双方が同じ投稿を反射しないよう、そのリレーの投稿者を除外してください。
-
-添付ファイルはアップロードせず、件数と元投稿リンクのみを載せます。投稿本文と表示名は
-Slack のプレーンテキストとして表示し、Slack メンションやリンクプレビューは起動しません。
-本文と表示名は転送先の閲覧者に見えるので、Discord・Slack 双方の閲覧範囲を確認してください。
-
-配信はベストエフォートです。Gateway の再接続はライブラリに任せ、最近の配信済み ID は
-プロセス内で重複排除します。再起動中の投稿や過去ログは取り込みません。Slack の 429 は
-上限付きで待って再試行します。キュー満杯、その他のエラー、配信結果が不明な通信断では
-ログを残し、自動で再送しません。本文・トークン・Webhook URL はログに出しません。
-
-ローカルテスト（外部 API・トークン不要）:
+外部 API や実際の認証情報は使いません。
 
 ```bash
-"$HOME/.local/share/discord-slack-bridge/.venv/bin/python" -m unittest discover -s client/dot
+uv run --no-project --with-requirements client/dot/requirements.txt python -B -m unittest discover -s client/dot
 ```
 
-## MCP Events delivery
-
-The Discord Gateway bot can also forward metadata via the MCP Events broker:
-home-server → Discord MCP Worker → OpenAI. The Worker stores subscriptions and
-returns delivery work to home-server. home-server signs and sends the outbound HTTPS
-callback, pinning validated public addresses while retaining the hostname for TLS.
-Message bodies, embeds, and attachments stay in Discord. The subscribing Dot can
-use the existing Discord MCP read tool to fetch the exact message when needed.
-
-Deploy the Worker with `MCP_EVENTS_AGENT_ID` and `MCP_EVENTS_BRIDGE_HOST` in the
-deployment configuration, plus a generated 32-byte hex Worker secret
-`MCP_EVENTS_RELAY_TOKEN`. Use an agent with an explicit Discord guild allowlist.
-An Access-protected broker needs service authorization for home-server. A dedicated
-Workers Dev hostname exposes only the token-guarded relay path; `/mcp` stays on
-the existing Access-protected host. Do not use the generic relay credential for
-the MCP tools or disable authorization.
-
-Copy `mcp_events_relay.py` and `mcp_events_transport.py` alongside the bridge
-script. On home-server, set `DISCORD_MCP_EVENTS_URL=https://<broker>/events/bridge`,
-`DISCORD_MCP_EVENTS_TOKEN` to the Worker secret, and use explicit
-`DISCORD_MCP_EVENTS_GUILD_IDS` and approved exact
-`DISCORD_MCP_EVENTS_CALLBACK_HOSTS`. Callback hostname approval, the public DNS
-check, the signed challenge and the existing Bot permission checks all apply.
-
-Rescan the plugin tools and events, then have the Dot subscribe to
-`discord.message.created` for the intended Discord guild(s). Include a
-`channel_id` for a test scoped to one channel or its threads. For testing, use
-`DISCORD_MCP_EVENTS_MODE=observe` and make the new event task verify receipt
-without replying. After confirming the full Dot wake, enable appropriate
-responses and set the verified guilds to `replace`. Preserve the Slack
-configuration for rollback. The bridge uses Slack when there is no active
-MCP delivery or the callback rejects before a possible delivery. When a
-callback's acknowledgement is uncertain it does not send the same message
-to both paths. Set mode to `off` and restart to restore Slack-only delivery.
-
-Restarting still does not replay missed Discord messages. Use one active
-responding subscription per guild. Ensure the Dot task uses the Discord
-message ID to deduplicate and ignores messages generated by the same Bot.
-
-## ポーリング用受信箱
-
-受信箱リレーは汎用クライアントとして [client/inbox/README.md](../inbox/README.md) へ移しました。
+ポーリング型の受信箱については [client/inbox](../inbox/README.md) を参照してください。

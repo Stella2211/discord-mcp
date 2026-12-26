@@ -1,0 +1,14 @@
+[Unit]
+Description=Discord MCP Events bridge for Dot
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/discord-mcp-events-bridge/.venv/bin/python %h/.local/share/discord-mcp-events-bridge/discord_mcp_events_bridge.py
+EnvironmentFile=%h/.config/dot/discord-mcp-events-bridge.env
+Restart=on-failure
+RestartPreventExitStatus=2
+RestartSec=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

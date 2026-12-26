@@ -11,14 +11,21 @@ import aiohttp
 
 from mcp_events_transport import CallbackRejected, CallbackTransport, DNS_NAME
 
-LOG = logging.getLogger("discord-slack-bridge")
+LOG = logging.getLogger("discord-mcp-events-bridge")
 MAX_REPLY_BYTES = 256 * 1024
 SNOWFLAKE = re.compile(r"[1-9][0-9]{16,19}")
 
 
+def read_ids(env, name):
+    raw = env.get(name, "").strip()
+    values = [part.strip() for part in raw.split(",")] if raw else []
+    if any(not SNOWFLAKE.fullmatch(value) or int(value) >= 2**64 for value in values):
+        raise ValueError(f"{name}: expected comma-separated Discord IDs")
+    return frozenset(map(int, values))
+
+
 @dataclass(frozen=True)
 class EventsConfig:
-    mode: str
     url: str
     guilds: frozenset[int]
     callback_hosts: frozenset[str]
@@ -28,13 +35,11 @@ class EventsConfig:
 
     @classmethod
     def from_env(cls, env):
-        mode = env.get("DISCORD_MCP_EVENTS_MODE", "off").strip()
-        if mode == "off":
-            return None
-        if mode not in ("observe", "replace"):
-            raise ValueError("DISCORD_MCP_EVENTS_MODE must be off, observe or replace")
         url = env.get("DISCORD_MCP_EVENTS_URL", "").strip()
-        parsed = urlsplit(url)
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            raise ValueError("DISCORD_MCP_EVENTS_URL must be the exact HTTPS broker URL") from None
         if (
             parsed.scheme != "https" or not parsed.hostname or not DNS_NAME.fullmatch(parsed.hostname)
             or parsed.netloc != parsed.hostname or parsed.path != "/events/bridge"
@@ -44,8 +49,8 @@ class EventsConfig:
         token = env.get("DISCORD_MCP_EVENTS_TOKEN", "").strip()
         if not re.fullmatch(r"[a-f0-9]{64}", token):
             raise ValueError("DISCORD_MCP_EVENTS_TOKEN must be a 32-byte hex token")
-        guilds = [x.strip() for x in env.get("DISCORD_MCP_EVENTS_GUILD_IDS", "").split(",")]
-        if not guilds or not all(SNOWFLAKE.fullmatch(x) and int(x) < 2**64 for x in guilds):
+        guilds = read_ids(env, "DISCORD_MCP_EVENTS_GUILD_IDS")
+        if not guilds:
             raise ValueError("DISCORD_MCP_EVENTS_GUILD_IDS must explicitly list the permitted Discord guild IDs")
         hosts = frozenset(x.strip() for x in env.get("DISCORD_MCP_EVENTS_CALLBACK_HOSTS", "").split(","))
         if not hosts or not all(DNS_NAME.fullmatch(h) for h in hosts):
@@ -54,7 +59,7 @@ class EventsConfig:
         access_secret = env.get("DISCORD_MCP_EVENTS_ACCESS_SECRET", "").strip()
         if bool(access_id) != bool(access_secret):
             raise ValueError("Both Cloudflare Access service credentials are required when used")
-        return cls(mode, url, frozenset(map(int, guilds)), hosts, token, access_id, access_secret)
+        return cls(url, guilds, hosts, token, access_id, access_secret)
 
 
 def event_metadata(message):
@@ -69,6 +74,13 @@ def event_metadata(message):
     if parent is not None:
         data["parent_channel_id"] = str(parent)
     return {"op": "emit", "timestamp": message.created_at.isoformat(), "data": data}
+
+
+def log_delivery_failure(reason, data):
+    LOG.warning(
+        "MCP Events %s: guild_id=%s channel_id=%s message_id=%s",
+        reason, data["guild_id"], data["channel_id"], data["message_id"],
+    )
 
 
 class McpPublisher:
@@ -109,7 +121,8 @@ class McpPublisher:
         try:
             sub = job["candidate"]
             id_, challenge = sub["id"], job["challenge"]
-            if int(sub["guild"]) not in self.config.guilds:
+            guild_id = int(sub["guild"])
+            if guild_id not in self.config.guilds:
                 return
         except (KeyError, TypeError, ValueError):
             return
@@ -120,11 +133,7 @@ class McpPublisher:
         if ok:
             LOG.info("MCP Events signed callback challenge verified")
         else:
-            try:
-                host = urlsplit(sub.get("url", "")).hostname
-            except (ValueError, TypeError):
-                host = None
-            LOG.warning("MCP Events callback verification rejected (host: %s)", host if host and DNS_NAME.fullmatch(host) else "(invalid)")
+            LOG.warning("MCP Events callback verification rejected: guild_id=%s", guild_id)
         try:
             await self.exchange({"op": "verify", "id": id_, "challenge": challenge, "ok": ok})
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
@@ -166,23 +175,26 @@ class McpPublisher:
                 elif status != 429:
                     break
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
-                # Reply may have been lost. Retry the same ID and do not also
-                # send a second Slack notification if acceptance is uncertain.
+                # A lost reply is not proof of rejection. Retry with the same ID.
                 may_have_delivered = True
             except (CallbackRejected, TypeError, ValueError):
                 break
             if attempt != 2:
                 await asyncio.sleep(0.25 * 2**attempt)
+        if may_have_delivered:
+            # Keep this ID in the duplicate filter even if the last reply was lost.
+            log_delivery_failure("callback unconfirmed", data)
         return may_have_delivered
 
     async def publish(self, metadata) -> bool:
-        if metadata is None:
-            return False
         try:
             response = await self.exchange(metadata)
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
-            return False  # This exchange cannot itself send OpenAI callbacks.
+            return False
         jobs = (response or {}).get("jobs")
         if not isinstance(jobs, list) or not jobs:
             return False
-        return any(await asyncio.gather(*(self.deliver_job(job, metadata["data"]) for job in jobs[:16])))
+        results = await asyncio.gather(*(self.deliver_job(job, metadata["data"]) for job in jobs[:16]))
+        if any(results) and not all(results):
+            log_delivery_failure("partial delivery", metadata["data"])
+        return any(results)

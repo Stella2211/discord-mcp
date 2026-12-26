@@ -6,7 +6,7 @@ A single Discord bot (one bot token), used from two places: the notifier and the
 
 - **Notifier bots** (`client/`): run on an always-on PC. Multiple clients are provided depending on the target AI agent or integration ([client/README.md](./client/README.md), in Japanese):
   - `client/duet`: notifies Claude Duet via [duet-send](https://github.com/Stella2211/duet-send). Mentions of you trigger immediate alerts; other posts trigger alerts if a judge model finds them relevant (all visible posts if the model is off). Each alert is one line with the type, IDs, a message link and instructions to use `read_messages` for the content. It omits message text and names.
-  - `client/dot`: for ChatGPT / Dot, supporting Slack forwarding (`discord-slack-bridge`) and MCP Events relay (`mcp_events_relay.py`).
+  - `client/dot`: sends new message metadata to ChatGPT / Dot via MCP Events (`discord-mcp-events-bridge`).
   - `client/inbox`: shared by polling agents. Polling inbox relay (`discord_inbox_relay.py`).
   - `client/muse-hook`: for Muse, providing low-latency notifications via a Wake API server and hook.
   - `client/muse-mail`: for Muse, providing email notifications (`discord-mail-notify`).
