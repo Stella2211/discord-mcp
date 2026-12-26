@@ -5,7 +5,7 @@
 数分（実測 2〜8 分）かかるため、それに代わる経路として用意した。
 メール経路とは独立した構成で、検証が終わるまでは両方を並行稼働できる。
 
-構成（すべて home-server 上、Hook だけ なゆた 側）:
+構成（Wake API と POST スクリプトは同じサーバー上、Hook は なゆた 側）:
 
 1. **Wake API サーバー**（`src/`、Hono + Bun）:
    通知対象メッセージの ID だけを保持する小さなサーバー。
@@ -16,10 +16,11 @@
    - `POST /notify`: `{message_id, channel_id, guild_id}` を受けて状態
      ファイル（JSON）へ一時ファイル + rename でアトミックに永続化する。
      接続元が localhost の場合のみ許可し、それ以外は 403。
-   - 待ち受けホスト/ポートと状態ファイルのパスは環境変数で変更可能
-     （`WAKE_API_HOST` 既定 `127.0.0.1`、`WAKE_API_PORT` 既定 `8787`、
-     `WAKE_API_STATE_PATH`）。運用では home-server の Tailscale IP
-     `100.64.0.1` にバインドし、公開インターネットや LAN には出さない。
+   - `WAKE_API_HOST` は必須。未設定・空欄の場合は起動しない。
+     運用ではサーバーの Tailscale IP を指定し、公開インターネットや LAN には出さない。
+     ローカルのみで使う場合は `127.0.0.1` を明示する。
+     ポート（`WAKE_API_PORT`、既定 `8787`）と状態ファイルのパス
+     （`WAKE_API_STATE_PATH`）も環境変数で変更できる。
      Tailscale の ACL では GET を叩く なゆた の VM と管理用ホストだけに絞る。
    - Bun.serve は単一ホストにしかバインドできないため、`WAKE_API_HOST` が
      特定 IP の場合は `127.0.0.1` にも同時に待ち受ける（同じ状態を
@@ -43,25 +44,33 @@
    新着が無いときは silent で終わる。スクリプトに秘密情報は置かない。
    起きた なゆた は discord-mcp で本文を読んで対応する。
 
-## セットアップ（home-server）
+## セットアップ（サーバー側）
 
-前提: home-server にこのリポジトリの共有クローンと Bun があること。
+前提: サーバーにこのリポジトリの共有クローンと Bun があること。
 
-1. Wake API サーバーを配置する。
+1. Wake API サーバーを配置する。新規・移行時ともに、unit の導入前に
+   `~/.config/nayuta/discord-wake-api.conf`（必須の EnvironmentFile）を作成する。
+   次の例の `<wake-api-tailscale-ip>` はサーバーの Tailscale IP に置き換える。
+   既存の unit に直接指定していた場合は、その値を移す。
+
+   ```ini
+   WAKE_API_HOST=<wake-api-tailscale-ip>
+   ```
 
    ```bash
    cd ~/Programs/discord-mcp/client/muse-hook
    bun install
    cp discord-wake-api.service ~/.config/systemd/user/
-   # WorkingDirectory と bun のパス、待ち受け IP を配置先に合わせて直す
+   # WorkingDirectory と bun のパスを配置先に合わせて直す
    systemctl --user daemon-reload
    systemctl --user enable --now discord-wake-api.service
    ```
 
-   unit はこの1つだけ。`WAKE_API_HOST` に Tailscale IP を指定しても
+   両方の user unit の `%h` は実行ユーザーのホームディレクトリを指す。
+   Wake API の unit はこの1つだけ。`WAKE_API_HOST` に Tailscale IP を指定しても
    `127.0.0.1` でも待ち受けるため、localhost 用に別の unit を立てる必要はない。
 
-2. Tailscale の ACL で、home-server の `8787` 番へアクセスできるのを
+2. Tailscale の ACL で、サーバーの `8787` 番へアクセスできるのを
    なゆた の VM と管理用ホストだけに絞る。
 
 3. POST スクリプトを配置する。
@@ -83,18 +92,18 @@
 
 4. Hook を登録する（なゆた側）。
    `muse-wake-hook.sh` を `~/hooks/scripts/discord-wake.sh` にコピーし、
-   `WAKE_API_HOST` を home-server の Tailscale IP に書き換える。
+   `WAKE_API_HOST` をサーバー側と同じ Tailscale IP に書き換える。
    hook として `poll_interval_secs` 10〜30 で登録し、dry_run で
    silent/wake の判定を確認してから enable する。
    初回ポーリングは基準の記録だけで wake しない。
 
 ## 動作確認
 
-サーバー（home-server 上）:
+サーバー上での確認（`<wake-api-tailscale-ip>` は設定した IP に置き換える）:
 
 ```bash
 # 未登録なら全て null、登録後は ID 類だけが返る
-curl http://100.64.0.1:8787/latest
+curl 'http://<wake-api-tailscale-ip>:8787/latest'
 
 # 同一ホストから手動で登録してみる（localhost からの POST だけ通る）
 curl -X POST http://127.0.0.1:8787/notify \
@@ -121,7 +130,7 @@ DISCORD_WAKE_OWN_USER_ID=<自分のBotのuser_id> \
 Wake 経路の正常動作が確認できたら、メール経路を止める。
 メール通知側のファイル（`client/muse-mail/`）には手を入れない。
 
-1. home-server でメール通知サービスを止める。
+1. サーバー上でメール通知サービスを止める。
 
    ```bash
    systemctl --user disable --now discord-mail-notify.service
@@ -137,6 +146,6 @@ Wake 経路の正常動作が確認できたら、メール経路を止める。
    なゆたが起きることを確認する。
 
 戻す場合は `systemctl --user enable --now discord-mail-notify.service` で
-メール通知を再開し、Wake 側を止める。なお Wake API や home-server が
+メール通知を再開し、Wake 側を止める。なお Wake API やサーバーが
 落ちている間は Hook は silent で終わり、メールへの自動フォールバックは
 無い点に注意する。

@@ -8,13 +8,42 @@ const MESSAGE_ID = "100000000000000005";
 const CHANNEL_ID = "100000000000000002";
 const GUILD_ID = "100000000000000001";
 
+describe("Wake API の起動設定", () => {
+  function runMain(env: Record<string, string>) {
+    // 実際にポートを開かず、起動処理が選んだ待ち受け先を確認する。
+    return Bun.spawnSync({
+      cmd: [
+        process.execPath, "--no-env-file", "-e",
+        'Bun.serve = opts => opts; await import("./src/main.ts");',
+      ],
+      cwd: join(import.meta.dir, ".."),
+      env: { WAKE_API_STATE_PATH: join(mkdtempSync(join(tmpdir(), "wake-api-config-")), "state.json"), ...env },
+    });
+  }
+
+  test("WAKE_API_HOST が未設定または空欄なら起動しない", () => {
+    for (const host of [undefined, "", "  "]) {
+      const result = runMain(host === undefined ? {} : { WAKE_API_HOST: host });
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr.toString()).toContain("WAKE_API_HOST");
+    }
+  });
+
+  test("指定したホストと localhost で同じポートを使う", () => {
+    const result = runMain({ WAKE_API_HOST: "192.0.2.1", WAKE_API_PORT: "9876" });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toContain("http://192.0.2.1:9876");
+    expect(result.stdout.toString()).toContain("http://127.0.0.1:9876");
+  });
+});
+
 describe("listenHosts", () => {
   test("127.0.0.1 の場合はそのホストだけ", () => {
     expect(listenHosts("127.0.0.1")).toEqual(["127.0.0.1"]);
   });
 
   test("それ以外のホストでは 127.0.0.1 も加わる", () => {
-    expect(listenHosts("100.64.0.1")).toEqual(["100.64.0.1", "127.0.0.1"]);
+    expect(listenHosts("192.0.2.1")).toEqual(["192.0.2.1", "127.0.0.1"]);
   });
 
   test("0.0.0.0 はエラーにする", () => {

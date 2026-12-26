@@ -42,7 +42,7 @@ describe("wake-api", () => {
   });
 
   test("localhost 以外からの POST /notify は 403 で拒否し、状態を変えない", async () => {
-    const { app } = setup({ address: "100.64.0.1" });
+    const { app } = setup({ address: "192.0.2.1" });
     const res = await post(app, { message_id: MESSAGE_ID, channel_id: CHANNEL_ID, guild_id: GUILD_ID });
     expect(res.status).toBe(403);
     const latest = (await (await app.request("/latest")).json()) as { message_id: string | null };
@@ -111,7 +111,7 @@ describe("POST /notify の接続元の判定（実際のアダプタ）", () => 
   });
 
   test("ローカル以外からは 403", async () => {
-    expect((await notify(serverWith("100.64.0.1"))).status).toBe(403);
+    expect((await notify(serverWith("192.0.2.1"))).status).toBe(403);
   });
 
   test("接続元の IP が取れないときは 403", async () => {

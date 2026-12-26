@@ -5,8 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /home/user/.config/nayuta/discord-wake-notify.py
-EnvironmentFile=-/home/user/.config/nayuta/discord-wake-notify.conf
+ExecStart=/usr/bin/python3 %h/.config/nayuta/discord-wake-notify.py
+EnvironmentFile=-%h/.config/nayuta/discord-wake-notify.conf
 Restart=always
 RestartSec=10
 

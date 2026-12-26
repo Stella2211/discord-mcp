@@ -3,7 +3,7 @@
 #
 # 使い方:
 #   1. このファイルを ~/hooks/scripts/discord-wake.sh にコピーする。
-#   2. WAKE_API_HOST を Wake API を動かすホスト（home-server）の Tailscale IP に書き換える。
+#   2. WAKE_API_HOST を Wake API を動かすホストの Tailscale IP に書き換える。
 #   3. hook として登録する（poll_interval_secs は 10〜30 程度、dry_run で確認してから enable）。
 #
 # 作法: 毎回の実行は silent か wake のどちらか1回で終わる。
@@ -12,7 +12,7 @@
 set -euo pipefail
 source "$HATCH_HOOK_RUNTIME"
 
-WAKE_API_HOST="<home-server-tailscale-ip>"
+WAKE_API_HOST="<wake-api-tailscale-ip>"
 WAKE_API_PORT="8787"
 STATE_FILE="${HOME}/hooks/state/discord-wake-last-id"
 
