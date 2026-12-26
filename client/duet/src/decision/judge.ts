@@ -4,7 +4,7 @@ import { DecisionError, type Decision, type DecisionInput, type DecisionModel } 
 
 export type Judgment = { notify: boolean; decision: Decision; error?: undefined } | { notify: true; decision?: undefined; error: string };
 
-// 失敗の理由を、投稿やモデルの出力を含まない文にする（通知の区切りの外とログに出すため）
+// ログや試験結果に出す失敗の理由を、投稿やモデルの出力を含まない文にする
 export function failureReason(err: unknown): string {
   if (err instanceof DecisionError) return err.message;
   const e = err as { name?: unknown; status?: unknown } | null;

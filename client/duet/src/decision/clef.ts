@@ -3,7 +3,7 @@
 //   https://developers.cloudflare.com/workers-ai/models/clef
 // ここでは yes/no の質問（noul）で「本人が知っておくべきか」の確率と、どれだけ急ぐか（score、0〜3）を聞き、
 // 確率がしきい値以上か、重要度が重要度のしきい値以上なら関係ありとする（見逃しを減らすため、どちらか一方で知らせる）。
-// 理由の代わりに、どの種類に当たるか（choice）を聞いて通知とログに添える。
+// 自由記述の理由の代わりに、どの種類に当たるか（choice）を聞く。
 import { userPrompt } from "./prompt";
 import { dataUrl, DecisionError, type Decision, type DecisionInput, type DecisionModel } from "./types";
 
@@ -22,7 +22,7 @@ export interface ClefOptions {
   fetch?: typeof fetch;
 }
 
-// choice の選択肢。通知に添える理由になる
+// choice の選択肢。判定結果の理由になる
 export const KIND_CRITERIA = {
   ask: "本人への質問・依頼・確認、または本人の返事や判断を待っている",
   change: "本人の担当や関心ごとに関わる決定・変更・障害・期限",

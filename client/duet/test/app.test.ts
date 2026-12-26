@@ -16,15 +16,23 @@ const config = {
   INCLUDE_BOT_MESSAGES: false,
   NOTIFY_BOT_MENTIONS: true,
   NOTIFY_EVERYONE: false,
-  MENTION_CONTEXT_MESSAGES: 2,
   DECISION_HISTORY_MESSAGES: 20,
   DECISION_DEBOUNCE_SECONDS: 20,
   DECISION_MAX_WAIT_SECONDS: 60,
 } as unknown as Config;
 
-function setup(
-  opts: { noModel?: boolean; images?: boolean; fetchImage?: typeof fetch; debug?: string[]; history?: APIMessage[]; absent?: boolean; routes?: Map<string, string>; strict?: boolean; decide?: (i: DecisionInput) => Promise<{ relevant: boolean; reason: string }> } = {},
-) {
+function setup(opts: {
+  noModel?: boolean;
+  images?: boolean;
+  fetchImage?: typeof fetch;
+  debug?: string[];
+  history?: APIMessage[];
+  absent?: boolean;
+  routes?: Map<string, string>;
+  strict?: boolean;
+  filters?: Partial<Pick<Config, "KEYWORDS" | "NOTIFY_EVERYONE" | "NOTIFY_ALL_CHANNEL_IDS">>;
+  decide?: (i: DecisionInput) => Promise<{ relevant: boolean; reason: string }>;
+} = {}) {
   const clock = new FakeClock();
   const pushed: string[] = [];
   const routes: (string | undefined)[] = [];
@@ -48,7 +56,7 @@ function setup(
     },
   };
   const n = new Notifier({
-    config: { ...config, ...(opts.images ? { DECISION_IMAGES: true } : {}), DUET_ROUTES: opts.routes, ...(opts.strict ? { STRICT_NOTIFY: true } : {}) } as Config,
+    config: { ...config, ...opts.filters, DECISION_IMAGES: !!opts.images, DUET_ROUTES: opts.routes, STRICT_NOTIFY: !!opts.strict } as Config,
     fetchImage: opts.fetchImage,
     rest,
     directory,
@@ -64,6 +72,13 @@ function setup(
 }
 
 const user = (id: string, name = id) => ({ id, username: name, global_name: null });
+
+function expectedNotice(label: string, ...posts: APIMessage[]) {
+  const last = posts.at(-1)!;
+  const ids = posts.map((m) => `message_id: ${m.id} / user_id: ${m.author.id}`).join(", ");
+  return `Discord: ${label} | guild_id: ${GUILD} / channel_id: ${last.channel_id} | ${ids} | ` +
+    `https://discord.com/channels/${GUILD}/${last.channel_id}/${last.id} | 内容は read_messages で読んでください。`;
+}
 
 describe("Notifier", () => {
   test("STRICT_NOTIFY: only bot mentions and replies to the bot are pushed, nothing goes to the model", async () => {
@@ -85,24 +100,41 @@ describe("Notifier", () => {
       expect(t.n.pendingChannels).toBe(0);
     }
   });
-  test("a mention is pushed at once with recent context", async () => {
-    const before = msg({ content: "前の話" });
-    const t = setup({ history: [before] });
-    const m = msg({ content: `<@${TARGET}> レビューお願いします`, mentions: [user(TARGET, "stella")] });
-    await t.n.handleMessage(m);
-    expect(t.pushed.length).toBe(1);
-    expect(t.pushed[0]).toContain("あなたへのメンション");
-    expect(t.pushed[0]).toContain("社内 / #dev");
-    expect(t.pushed[0]).toContain("@stella レビューお願いします");
-    expect(t.pushed[0]).toContain("前の話");
-    expect(t.pushed[0]).toContain(`https://discord.com/channels/${GUILD}/${CHANNEL}/${m.id}`);
-    expect(t.gets.find((g) => g.path.includes("/messages"))!.query).toEqual({ limit: 2, before: m.id });
-    expect(t.inputs.length).toBe(0);
-  });
+  const role = "400000000000000001";
+  const directCases: [string, Partial<APIMessage>, Parameters<typeof setup>[0]?][] = [
+    ["あなたへのメンション", { mentions: [user(TARGET, "stella")] }],
+    ["あなたのロールへのメンション", { mention_roles: [role] }],
+    ["あなたの投稿への返信", { type: 19, referenced_message: msg({ author: user(TARGET) }) }],
+    ["Botへのメンション", { mentions: [user(BOT)] }],
+    ["Botの投稿への返信", { type: 19, referenced_message: msg({ author: user(BOT) }) }, { strict: true }],
+    ["全投稿を通知するチャンネル", {}, { strict: true, filters: { NOTIFY_ALL_CHANNEL_IDS: [CHANNEL] } }],
+    ["@everyone / @here", { mention_everyone: true }, { filters: { NOTIFY_EVERYONE: true } }],
+    ["キーワード", {}, { filters: { KEYWORDS: ["レビュー"] } }],
+  ];
+  for (const [label, fields, opts] of directCases) {
+    test(`direct: ${label} sends only a one-line reference, without fetching display context`, async () => {
+      const t = setup({ ...opts, routes: new Map([[CHANNEL, "work"]]) });
+      t.n.botUserId = BOT;
+      t.directory.onDispatch("GUILD_MEMBER_UPDATE", { guild_id: GUILD, user: user(TARGET), roles: [role] });
+      const m = msg({
+        content: "レビューお願いします。\n画面を添付します。",
+        member: { nick: "佐藤" },
+        attachments: [{ id: "1", filename: "画面.png", size: 1024, url: "https://cdn.discordapp.com/attachments/1/2/screen.png" }],
+        embeds: [{ image: { url: "https://example.com/image.png" } }],
+        ...fields,
+      });
+      await t.n.handleMessage(m);
+      expect(t.pushed).toEqual([expectedNotice(label, m)]);
+      expect(t.routes).toEqual(["work"]);
+      expect(t.gets.some((g) => g.path.endsWith("/messages"))).toBe(false);
+      expect(t.inputs).toEqual([]);
+      expect(t.n.pendingChannels).toBe(0);
+    });
+  }
 
   test("other posts are debounced per channel and judged together", async () => {
     const a = msg({ content: "API の仕様変わった?" });
-    const b = msg({ content: "誰か分かる?" });
+    const b = msg({ author: user("200000000000000004", "田中"), content: "誰か分かる?" });
     const t = setup({ history: [a] }); // 履歴にはまだ b がない
     await t.n.handleMessage(a);
     t.clock.advance(10_000);
@@ -117,9 +149,7 @@ describe("Notifier", () => {
       ["API の仕様変わった?", true],
       ["誰か分かる?", true],
     ]);
-    expect(t.pushed.length).toBe(1);
-    expect(t.pushed[0]).toContain("関係がありそうな投稿");
-    expect(t.pushed[0]).toContain("判定の理由: 質問されている");
+    expect(t.pushed).toEqual([expectedNotice("関係がありそうな投稿", a, b)]);
   });
 
   test("a busy channel is judged by the max wait", async () => {
@@ -145,26 +175,50 @@ describe("Notifier", () => {
     expect(t.pushed.length).toBe(0);
   });
 
-  test("a mention cancels pending judgements that are in its context", async () => {
-    const chat = msg({ content: "雑談" });
-    const t = setup({ history: [chat] });
-    await t.n.handleMessage(chat);
-    await t.n.handleMessage(msg({ mentions: [user(TARGET)] }));
-    t.clock.advance(60_000);
+  test("a relevant pending post is still judged on schedule after an adjacent mention", async () => {
+    const pending = msg({ content: "仕様を確認したい" });
+    const mention = msg({ content: "別の質問です", mentions: [user(TARGET)] });
+    const t = setup({ history: [pending, mention] });
+
+    await t.n.handleMessage(pending);
+    t.clock.advance(10_000);
+    await t.n.handleMessage(mention);
+    expect(t.pushed).toEqual([expectedNotice("あなたへのメンション", mention)]);
+    expect(t.gets.some((g) => g.path.endsWith("/messages"))).toBe(false);
+    expect(t.inputs).toHaveLength(0);
+
+    t.clock.advance(10_000);
     await flushPromises();
-    expect(t.inputs.length).toBe(0);
-    expect(t.pushed.length).toBe(1);
+    await flushPromises();
+    expect(t.gets.filter((g) => g.path.endsWith("/messages"))).toEqual([
+      { path: `/channels/${CHANNEL}/messages`, query: { limit: config.DECISION_HISTORY_MESSAGES } },
+    ]);
+    expect(t.inputs).toHaveLength(1);
+    expect(t.inputs[0]!.messages.map((m) => [m.content, m.isNew])).toEqual([
+      [pending.content, true],
+      [mention.content, false],
+    ]);
+    expect(t.pushed).toEqual([
+      expectedNotice("あなたへのメンション", mention),
+      expectedNotice("関係がありそうな投稿", pending),
+    ]);
     expect(t.n.pendingChannels).toBe(0);
   });
 
-  test("a pending post outside the mention's context is still judged", async () => {
-    const t = setup({ history: [] });
-    await t.n.handleMessage(msg({ content: "別の話題" }));
-    await t.n.handleMessage(msg({ mentions: [user(TARGET)] }));
-    t.clock.advance(60_000);
-    await flushPromises();
-    await flushPromises();
-    expect(t.inputs.length).toBe(1);
+  test("only the exact ID notified immediately is removed from a pending batch", async () => {
+    const t = setup({ noModel: true });
+    const other = msg();
+    const pending = msg();
+    const mention = { ...pending, mentions: [user(TARGET)] };
+    await t.n.handleMessage(other);
+    await t.n.handleMessage(pending);
+    await t.n.handleMessage(mention);
+    await t.n.flushChannel(CHANNEL);
+    expect(t.pushed).toEqual([
+      expectedNotice("あなたへのメンション", mention),
+      expectedNotice("判定なしで通知", other),
+    ]);
+    expect(t.n.pendingChannels).toBe(0);
   });
 
   test("posts in a channel she cannot view are not notified", async () => {
@@ -229,12 +283,12 @@ describe("Notifier", () => {
     // 他の人が本人をスレッドに加えた（RECIPIENT_ADD）。この投稿そのものはシステムメッセージなので知らせない
     t.n.onDispatch("MESSAGE_CREATE", msg({ channel_id: THREAD, type: 1, mentions: [user(TARGET)] }));
     await flushPromises();
-    await t.n.handleMessage(msg({ channel_id: THREAD, content: "続きの相談" }));
+    const followup = msg({ channel_id: THREAD, content: "続きの相談" });
+    await t.n.handleMessage(followup);
     t.clock.advance(20_000);
     await flushPromises();
     await flushPromises();
-    expect(t.pushed.length).toBe(1);
-    expect(t.pushed[0]).toContain("続きの相談");
+    expect(t.pushed).toEqual([expectedNotice("判定なしで通知", followup)]);
     expect(t.gets.filter((g) => g.path === `/channels/${THREAD}/thread-members/${TARGET}`).length).toBe(1);
   });
 
@@ -250,22 +304,18 @@ describe("Notifier", () => {
         throw new DecisionError("Clef が 429 を返した（使用量の上限）");
       },
     });
-    for (let i = 0; i < 4; i++) {
-      await t.n.handleMessage(msg({ content: `q${i}` }));
+    const posts = Array.from({ length: 4 }, (_, i) => msg({ content: `質問その${i + 1}` }));
+    for (const m of posts) {
+      await t.n.handleMessage(m);
       t.clock.advance(20_000);
       await flushPromises();
       await flushPromises();
     }
     expect(t.inputs.length).toBe(4);
     // 判定できなかった投稿は捨てずに未判定で知らせる。3回続いたところで警告を1回だけ足す
-    const unjudged = t.pushed.filter((s) => s.startsWith("Discord: 判定エラーのため未判定で通知"));
-    expect(unjudged.length).toBe(4);
-    expect(unjudged[0]).toContain("判定できなかった理由: Clef が 429 を返した（使用量の上限）");
-    expect(unjudged[0]).toContain("test-model");
-    expect(unjudged[3]).toContain("q3");
-    const warnings = t.pushed.filter((s) => s.startsWith("Discord 通知Botのお知らせ"));
-    expect(warnings.length).toBe(1);
-    expect(t.pushed.length).toBe(5);
+    const expected = posts.map((m) => expectedNotice("判定エラー（未判定）", m));
+    expected.splice(3, 0, "Discord: 判定モデルの連続失敗");
+    expect(t.pushed).toEqual(expected);
 
     const t2 = setup({ decide: async () => ({ relevant: false, reason: "雑談" }) });
     await t2.n.handleMessage(msg());
@@ -289,6 +339,7 @@ describe("Notifier", () => {
       ["bob", false],
     ]);
     expect(t.inputs[0]!.messages.map((m) => m.isNew)).toEqual([false, true]);
+    expect(t.pushed).toEqual([expectedNotice("関係がありそうな投稿", a)]);
   });
 
   test("her own post mentioning the bot is notified; other own posts are ignored and logged without the body", async () => {
@@ -314,13 +365,15 @@ describe("Notifier", () => {
     const att = (name: string) => [{ id: "9", filename: name, size: 3, content_type: "image/png", url: `https://cdn.discordapp.com/attachments/1/2/${name}` }];
 
     const on = setup({ images: true, fetchImage });
-    await on.n.handleMessage(msg({ content: "エラー画面です", attachments: att("err.png") } as any));
+    const screen = msg({ content: "エラー画面です", attachments: att("err.png") });
+    await on.n.handleMessage(screen);
     on.clock.advance(20_000);
     await flushPromises();
     await flushPromises();
     expect(fetched).toEqual(["https://cdn.discordapp.com/attachments/1/2/err.png"]);
     expect(on.inputs[0]!.attachedImages).toEqual([{ url: fetched[0]!, mediaType: "image/png", base64: "AQID" }]);
     expect(on.inputs[0]!.messages[0]!.images).toEqual([{ url: fetched[0]!, filename: "err.png" }]);
+    expect(on.pushed).toEqual([expectedNotice("関係がありそうな投稿", screen)]);
 
     const off = setup({ fetchImage });
     await off.n.handleMessage(msg({ content: "エラー画面です", attachments: att("err2.png") } as any));
@@ -334,16 +387,15 @@ describe("Notifier", () => {
 
   test("without a model, every post is passed through unjudged, batched per channel", async () => {
     const t = setup({ noModel: true });
-    await t.n.handleMessage(msg({ content: "ただの雑談" }));
-    await t.n.handleMessage(msg({ content: "もうひとつ" }));
+    const a = msg({ content: "ただの雑談" });
+    const b = msg({ author: user(TARGET), content: "もうひとつ" });
+    await t.n.handleMessage(a);
+    await t.n.handleMessage(b);
     expect(t.pushed.length).toBe(0);
     t.clock.advance(20_000);
     await flushPromises();
     await flushPromises();
-    expect(t.pushed.length).toBe(1);
-    expect(t.pushed[0]).toContain("判定なしで通知");
-    expect(t.pushed[0]).toContain("ただの雑談");
-    expect(t.pushed[0]).toContain("もうひとつ");
+    expect(t.pushed).toEqual([expectedNotice("判定なしで通知", a, b)]);
     expect(t.inputs.length).toBe(0);
   });
 
@@ -359,14 +411,13 @@ describe("Notifier", () => {
   test("without a model her own posts are passed through; with a model they are still ignored; the bot's own never", async () => {
     const none = setup({ noModel: true });
     none.n.onDispatch("READY", { user: { id: BOT } });
-    await none.n.handleMessage(msg({ author: user(TARGET, "stella"), content: "自分の投稿" }));
+    const mine = msg({ author: user(TARGET, "stella"), content: "自分の投稿" });
+    await none.n.handleMessage(mine);
     await none.n.handleMessage(msg({ author: user(BOT, "bot"), content: "Bot の投稿" }));
     none.clock.advance(20_000);
     await flushPromises();
     await flushPromises();
-    expect(none.pushed.length).toBe(1);
-    expect(none.pushed[0]).toContain("自分の投稿");
-    expect(none.pushed[0]).not.toContain("Bot の投稿");
+    expect(none.pushed).toEqual([expectedNotice("判定なしで通知", mine)]);
 
     const withModel = setup();
     await withModel.n.handleMessage(msg({ author: user(TARGET, "stella"), content: "自分の投稿" }));
@@ -391,9 +442,7 @@ describe("Notifier", () => {
       await t.n.flushChannel(CHANNEL);
       t.clock.advance(1000);
     }
-    expect(t.routes.length).toBeGreaterThan(3);
-    expect(t.routes.slice(0, 3)).toEqual(["work", "work", "work"]);
-    expect(t.routes[t.routes.length - 1]).toBeUndefined();
+    expect(t.routes).toEqual(["work", "work", "work", undefined]);
   });
 
   describe("route of a thread, passthrough and judged notices", () => {

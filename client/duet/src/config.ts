@@ -75,8 +75,6 @@ const schema = z.object({
   NOTIFY_BOT_MENTIONS: flag(true),
   // @everyone / @here を直接通知にするか（false なら判定モデルに回す）
   NOTIFY_EVERYONE: flag(false),
-  // メンション通知に添える直前の会話の件数
-  MENTION_CONTEXT_MESSAGES: int(5, 0, 20),
 
   DECISION_PROVIDER: z.enum(["none", "clef", "openrouter", "openai-compatible", "anthropic"]).default("none"),
   DECISION_MODEL: z.string().optional(),

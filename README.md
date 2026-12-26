@@ -5,7 +5,7 @@
 1つの Discord Bot（トークン1つ）を、通知Botと MCP の2か所から使う仕組みです。MCP は任意で、接続者（メールアドレス）ごとに別の Bot を使う複数 Bot 構成にもできます。
 
 - **通知Bot**（`client/`）：常駐PCで動く。利用するエージェントや連携先に応じた複数のクライアントがある（[client/README.md](./client/README.md)）。
-  - `client/duet`：Claude Duet 向け。[duet-send](https://github.com/Stella2211/duet-send) で通知する。自分へのメンションなどはすぐに、それ以外は判定モデルが「関係ありそう」としたものだけ（判定モデルを使わない設定では、見られるチャンネルのすべての投稿）を送る。
+  - `client/duet`：Claude Duet 向け。[duet-send](https://github.com/Stella2211/duet-send) で自分へのメンションなどはすぐに、それ以外は判定モデルが「関係ありそう」としたものだけ（モデルなしなら見られるチャンネルの全投稿）を通知する。[通知](./docs/notifier/README.md#duet-への通知)は種別・各ID・リンク・`read_messages` で内容を読む案内の1行で、本文や名前は含めない。
   - `client/dot`：ChatGPT / Dot 向け。Slack 転送（`discord-slack-bridge`）、MCP Events リレー（`mcp_events_relay.py`）に対応する。
   - `client/inbox`：ポーリング型エージェント共用。受信箱リレー（`discord_inbox_relay.py`）。
   - `client/muse-hook`：Muse 向け。Wake API サーバーと Hook による低遅延通知。

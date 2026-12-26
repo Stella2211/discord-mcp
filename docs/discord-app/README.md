@@ -20,7 +20,7 @@
 | View Channels | `1 << 10` | チャンネルを見る（全部） |
 | Send Messages | `1 << 11` | `send_message`・`reply_to_message`。自分の投稿を編集する `edit_message` も、追加の権限は要らない |
 | Send Messages in Threads | `1 << 38` | スレッドへの投稿 |
-| Read Message History | `1 << 16` | 過去の投稿を読む・検索・通知に添える直前の会話 |
+| Read Message History | `1 << 16` | 過去の投稿の読み取り・検索、通知Botの判定や重複抑止に使う履歴の取得 |
 | Add Reactions | `1 << 6` | `add_reaction` |
 
 合計は **`274877975616`**。管理者権限（Administrator）は付けない。読むだけのチャンネルでは、チャンネルの設定で Send Messages を外せばよい。

@@ -4,8 +4,8 @@ import type { Config } from "./config";
 import { judge, type DecisionModel } from "./decision";
 import type { Directory } from "./directory";
 import { resolveRoute } from "./routing";
-import { classify, WHY_LABEL } from "./filter";
-import { authorName, directNotice, messageText, passthroughNotice, relevantNotice, unjudgedNotice, type Place } from "./format";
+import { classify } from "./filter";
+import { authorName, messageNotice, messageText, SYSTEM_NOTICE } from "./format";
 import { jst, messageImages } from "@discord-mcp/discord";
 import { loadImages } from "./decision/images";
 
@@ -108,22 +108,15 @@ export class Notifier {
       return;
     }
 
-    const place = this.place(msg.guild_id, msg.channel_id, channel.name);
-    const route = this.route(msg.guild_id, msg.channel_id, channel);
     if (verdict.kind === "notify") {
-      const context = await this.recent(msg.channel_id, c.MENTION_CONTEXT_MESSAGES, msg.id);
+      const route = this.route(msg.guild_id, msg.channel_id, channel);
       this.log(`notifier: ${verdict.why} を通知（channel ${msg.channel_id}, message ${msg.id}）`);
-      this.d.queue.push(directNotice(WHY_LABEL[verdict.why], place, msg, context), route);
-      // 同じチャンネルで判定待ちの投稿のうち、この通知の文脈に入ったものは判定を取りやめる
-      this.dropPending(msg.channel_id, new Set([msg.id, ...context.map((m) => m.id)]));
+      this.d.queue.push(messageNotice(verdict.why, msg.guild_id, msg.channel_id, [msg]), route);
+      this.dropPending(msg.channel_id, msg.id);
       return;
     }
     // 判定モデルが無いときも、判定待ちと同じようにまとめて（デバウンスして）そのまま知らせる
     this.addCandidate(msg);
-  }
-
-  private place(guildId: string, channelId: string, channelName: string): Place {
-    return { guildId, guildName: this.d.directory.guildName(guildId), channelId, channelName };
   }
 
   // スレッドなら親チャンネルも見る
@@ -135,11 +128,11 @@ export class Notifier {
     });
   }
 
-  // 直前の投稿（古い順）。取れなければ空
-  private async recent(channelId: string, limit: number, before?: string): Promise<APIMessage[]> {
+  // 判定用の直近の投稿（古い順）。取れなければ空
+  private async recent(channelId: string, limit: number): Promise<APIMessage[]> {
     if (limit <= 0) return [];
     try {
-      const list = await this.d.rest.get<APIMessage[]>(`/channels/${channelId}/messages`, { limit, before });
+      const list = await this.d.rest.get<APIMessage[]>(`/channels/${channelId}/messages`, { limit });
       return [...list].reverse();
     } catch (err) {
       this.log(`notifier: 履歴の取得に失敗（${(err as Error).message}）`);
@@ -162,10 +155,10 @@ export class Notifier {
     p.timer = this.setT(() => this.flushChannel(channelId), wait);
   }
 
-  private dropPending(channelId: string, ids: Set<string>): void {
+  private dropPending(channelId: string, notifiedId: string): void {
     const p = this.pending.get(channelId);
     if (!p) return;
-    p.messages = p.messages.filter((m) => !ids.has(m.id));
+    p.messages = p.messages.filter((m) => m.id !== notifiedId);
     if (p.messages.length > 0) return;
     this.clearT(p.timer);
     this.pending.delete(channelId);
@@ -191,7 +184,7 @@ export class Notifier {
     const route = this.route(p.guildId, channelId, channel);
     if (!model) {
       this.log(`notifier: 判定なしで通知（channel ${channelId}, ${p.messages.length} 件）`);
-      this.d.queue.push(passthroughNotice(this.place(p.guildId, channelId, channel.name), p.messages), route);
+      this.d.queue.push(messageNotice("passthrough", p.guildId, channelId, p.messages), route);
       return;
     }
     const history = await this.recent(channelId, c.DECISION_HISTORY_MESSAGES);
@@ -223,19 +216,15 @@ export class Notifier {
       const loaded = await loadImages(order.flatMap((m) => messageImages(m)), { fetch: this.d.fetchImage });
       if (loaded.length > 0) input.attachedImages = loaded;
     }
-    const place = this.place(p.guildId, channelId, channel.name);
     const j = await judge(model, input);
     if (j.error !== undefined) {
       // 見逃さないため、判定できなかった投稿は未判定のまま知らせる（fail-open）
       this.failures += 1;
       this.log(`notifier: 判定モデルの呼び出しに失敗、未判定で通知（${j.error}）`);
-      this.d.queue.push(unjudgedNotice(j.error, place, p.messages, model.name), route);
+      this.d.queue.push(messageNotice("unjudged", p.guildId, channelId, p.messages), route);
       if (this.failures >= FAILURE_THRESHOLD && this.now() - this.lastFailureNoticeAt > FAILURE_NOTICE_INTERVAL_MS) {
         this.lastFailureNoticeAt = this.now();
-        this.d.queue.push(
-          `Discord 通知Botのお知らせ: 判定モデル（${model.name}）の呼び出しが ${this.failures} 回続けて失敗しています。` +
-            "その間の投稿は判定せずにすべて知らせています。モデルのサーバー、API トークン、使用量の上限を確認してください。",
-        );
+        this.d.queue.push(SYSTEM_NOTICE.modelFailure);
       }
       return;
     }
@@ -248,7 +237,7 @@ export class Notifier {
         : "";
     this.log(`notifier: 判定 ${decision.relevant ? "関係あり" : "関係なし"}（channel ${channelId}, ${p.messages.length} 件${score}）`);
     if (decision.relevant) {
-      this.d.queue.push(relevantNotice(decision.reason, place, p.messages, model.name), route);
+      this.d.queue.push(messageNotice("relevant", p.guildId, channelId, p.messages), route);
     }
   }
 }

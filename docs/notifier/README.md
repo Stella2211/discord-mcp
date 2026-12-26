@@ -17,13 +17,13 @@
 
 - 判定は、チャンネルごとに最後の投稿から `DECISION_DEBOUNCE_SECONDS`（既定20秒）静かになってからまとめて行う。投稿が続いても `DECISION_MAX_WAIT_SECONDS`（既定120秒）で必ず判定する。
 - 判定の前に、自分がその投稿より後に発言していれば、話題を見ているとみなして判定しない。
-- メンションを知らせたとき、同じチャンネルで判定待ちの投稿のうち、その通知の「直前の会話」に入ったものは判定を取りやめる。入らなかったものは判定する。
+- 即時通知に載せた `message_id` と一致する投稿だけを判定待ちから外す。同じチャンネルのほかの投稿は、直前の投稿も含めて通常どおり判定する。
 - `KEYWORDS` は2文字以上。真偽値の設定は `true`/`false`（`1`/`0`、`yes`/`no`、`on`/`off`）だけを受け付け、書き間違いは起動時のエラーにする。
 - `TARGET_USER_ID` は自分のユーザーID（Bot の ID ではない）。Bot の ID を入れると、自分の投稿が他人の投稿として判定され、Bot へのメンションが「あなたへのメンション」として届く。起動時と `bun run check` で Bot と同じ ID なら知らせる。
 - 自分の投稿は、Bot へのメンションを含むときだけ知らせる（`NOTIFY_BOT_MENTIONS=true` のとき）。それ以外の自分の投稿とこの Bot の投稿は知らせない。
 - 知らせなかった理由は `LOG_LEVEL=debug` でログに出る（`無視（self、channel …, message …）`。本文は出さない）。判定だけなら `bun run eval` で試せる。
 - 見逃しを避けるため、判定は「迷ったら知らせる」側に寄せてある。余計な通知は Duet が返事をしないことで流せるが、見逃しは取り戻せないため。
-- 判定モデルの呼び出しに失敗したとき（エラー、時間切れ、使用量の上限、読めない応答、回答の拒否）は、投稿を捨てずに「判定エラーのため未判定で通知」として知らせる。通知の見出しの次の行に失敗の理由が入る。
+- 判定モデルの呼び出しに失敗したとき（エラー、時間切れ、使用量の上限、読めない応答、回答の拒否）は、投稿を捨てずに未判定で知らせる。
 - 判定モデルが3回続けて失敗したら、それとは別に、その旨を Duet に1回通知する（6時間に1回まで）。
 
 ## 判定モデル
@@ -36,13 +36,13 @@
 | `openrouter` | [OpenRouter](https://openrouter.ai/) 経由のモデル（モデルやプロバイダーを替えやすい）。既定は `google/gemini-3.5-flash-lite`。`DECISION_API_KEY` を書く。 |
 | `openai-compatible` | `/chat/completions` を話すサーバー（LM Studio、Ollama など）。`DECISION_BASE_URL` と `DECISION_MODEL` を書く。 |
 | `anthropic` | Claude の API。`DECISION_MODEL`（例: `claude-haiku-5-5`）と `ANTHROPIC_API_KEY` を書く。 |
-| `none`（既定） | 判定しない。すぐ知らせるもの以外の投稿（見られるチャンネルのもの）も、判定なしでそのまま送る。判定と同じ待ち時間でチャンネルごとにまとめ、「判定なし」の通知として送る。自分の投稿（この Bot の投稿を除く）も送る。通知が多くなる。プロフィールは要らない。 |
+| `none`（既定） | 見られるチャンネルの投稿は、自分の投稿も含めて判定なしで通知する（この Bot の投稿を除く）。即時通知の対象でない投稿は、判定と同じ待ち時間でチャンネルごとにまとめる。プロフィールは要らない。 |
 
 ### clef
 
 - 1回の判定で、`state` に直近の会話（区切りの内側）を、`questions` に3つの質問を渡す。`relevant`（yes/no）で「本人が後で知らないと困るか」の確率を、`kind`（4択）で「質問・依頼／担当に関わる決定・変更／本人の話題／その他」のどれかを、`priority`（4段階の score）でどれだけ急いで見るべきかを聞く。
 - `relevant` の確率が `CLEF_THRESHOLD`（既定 0.3）以上か、`priority` の重要度（0〜3）が `CLEF_PRIORITY_THRESHOLD`（既定 1.0）以上なら知らせる。どちらか一方で知らせるのは、確率は低いが重要度は高い投稿（名前の出ない担当分野の不具合報告など）を見逃さないため。重要度で知らせたくなければ `CLEF_PRIORITY_THRESHOLD=4` にする。
-- 確率と重要度は通知の「判定の理由」とログにも添える（ログに投稿の中身は出さない）。
+- 確率と重要度はログに添える（ログに投稿の中身は出さない）。通知には判定の理由を含めない。
 - `relevant` の質問の文は「迷ったら yes」で終える。ほかの判定モデルのプロンプトも「迷ったら true」。
 - 判定の良し悪しはプロフィール（`DECISION_PROFILE`）で大きく変わる。名前の呼ばれ方（表示名・あだ名・カタカナ）、担当、知りたいことと知らなくてよいことを書く。例は `client/duet/eval/profile.example.md`。
 - 料金は入力のトークンだけ（2026年11月時点の料金表で、`clef-flash` は100万トークンあたり3,455 Neurons、`clef` は21,818 Neurons）。Workers AI には毎日 10,000 Neurons の無料枠があり、`clef-flash` なら1日およそ290万トークンまで無料。判定1回は直近20件の会話でおよそ2,000〜4,000トークンなので、1日700〜1,400回ほど。`clef` だと110〜230回ほど。
@@ -85,8 +85,9 @@ bun run eval -- --cases eval/my-cases.json           # 自分で用意した投�
 - duet-send は duet-send のフォルダで起動するので、duet-send 側の `.env` が読まれる。Bot のトークンと API キーは duet-send には渡さない。
 - 1回の送信は `claude -p --cloud` を1回起動するので重い。最短 `NOTIFY_MIN_INTERVAL_SECONDS`（既定30秒）空け、その間に溜まった通知は1通にまとめる。送れなかった分は残して再送する（失敗が続くと間隔を倍々に延ばす。最大32倍）。1通は `MAX_MESSAGE_CHARS`（7000文字）までで、duet-send の上限（8000文字、タグ込み）に余裕を見た値。
 - duet-send が2分で終わらなければ、子プロセスごと止めて失敗として扱う（固まった duet-send で通知が止まらないように）。
-- 通知文の区切りの外には `guild_id`・`channel_id`・投稿者の `user_id`・`message_id`・リンクだけを書く。サーバー名・チャンネル名・表示名・本文・判定の理由は、他人が書いたものなので `<untrusted_discord>` の区切りの内側に入れる。Duet は ID を使って MCP で前後を読んだり返信したりできる。
-- 1件の通知は約5500文字まで。メンションの通知は、その投稿を先に書き、直前の会話は入るだけ新しい方から入れる。判定の通知も、新しい投稿が多ければ新しい方から入れる。まとめ送りで上限を超えたときは、区切りタグを閉じてから切り詰める。
+- 投稿の通知は1件につき1行。種別、`guild_id`、`channel_id`、`message_id` と投稿者の `user_id`、最新の投稿へのリンク、`read_messages` で内容を読む案内だけを載せる。複数の投稿をまとめて判定・通知するときは、新しい10件までの投稿と投稿者の ID を古い順に並べ、残りを `ほかN件` と示す。
+- 本文、前後の会話、サーバー名・チャンネル名・表示名、画像 URL、判定や失敗の理由は載せない。内容を読むには MCP の `read_messages` に `channel_id` と `around`（読みたい投稿の `message_id`）を渡す。
+- 判定モデルや宛先への送信の連続失敗、Gateway の停止は、種別だけの1行で既定の宛先に知らせる。
 
 ## セットアップ
 
@@ -104,6 +105,8 @@ bun run service:install   # OS の起動（ログイン）時に自動で起動�
 
 `client/duet/.env`（例は `.env.example`）。空の値は未設定として扱う。真偽値は `true`/`false`。
 
+廃止した `MENTION_CONTEXT_MESSAGES` は既存の `.env` に残っていても無視する。判定モデルに渡す履歴の件数は `DECISION_HISTORY_MESSAGES` で設定する。
+
 | 変数 | 既定 | 内容 |
 | --- | --- | --- |
 | `DISCORD_BOT_TOKEN` | 必須 | Bot のトークン（50文字以上）。duet-send には渡さない |
@@ -116,7 +119,6 @@ bun run service:install   # OS の起動（ログイン）時に自動で起動�
 | `INCLUDE_BOT_MESSAGES` | `false` | 他の Bot・Webhook の投稿も見る |
 | `NOTIFY_BOT_MENTIONS` | `true` | この Bot へのメンションも知らせる |
 | `NOTIFY_EVERYONE` | `false` | @everyone / @here をすぐ知らせる（`false` なら判定に回す） |
-| `MENTION_CONTEXT_MESSAGES` | `5` | メンションの通知に添える直前の会話の件数（0〜20） |
 | `DECISION_PROVIDER` | `none` | `none` / `clef` / `openrouter` / `openai-compatible` / `anthropic` |
 | `DECISION_MODEL` | clef は `clef-flash`、openrouter は `google/gemini-3.5-flash-lite` | 判定モデル名。ほかのプロバイダーでは必須 |
 | `DECISION_BASE_URL` | なし | `openai-compatible` の URL（必須） |
@@ -151,7 +153,7 @@ bun run service:install   # OS の起動（ログイン）時に自動で起動�
 
 ## 画像
 
-- **Duet への通知**: 投稿に付いた画像（添付と埋め込み）の URL・ファイル名・サイズを、通知の本文（区切りの内側）に `[画像1: ファイル名 (サイズ) URL]` で入れる。1投稿あたり4枚まで。Discord の添付 URL は署名付きで、期限が切れることがある。
+- **Duet への通知**: 画像 URL・ファイル名・サイズを含め、画像情報は通知に載せない。必要な添付は通知の ID を使って MCP から取得する。
 - **判定モデル**: `DECISION_IMAGES=true`（既定）なら、新しい投稿の画像を新しい方から4枚まで、モデルに画像として渡す。Discord の CDN（`*.discordapp.com` / `*.discordapp.net`）の https だけを取りに行き、PNG・JPEG・WebP の1枚4MiB・合計8MiBまで。渡せなかった画像（形式・大きさ・取得失敗）は、プロンプトに「画像あり: URL」と文字で書く。
   - Clef は画像入力に対応している（Cloudflare のドキュメントの Vision: Yes。`images` に data URL を最大4枚）。URL は受け付けないので、ダウンロードして data URL で渡す。
   - OpenAI 互換は `image_url`（data URL）、Anthropic は base64 の image ブロックで渡す。

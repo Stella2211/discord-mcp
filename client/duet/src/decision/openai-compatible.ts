@@ -12,7 +12,7 @@ export interface OpenAICompatibleOptions {
   timeoutMs: number;
   // リクエストに足す項目（OpenRouter の provider など）
   extraBody?: Record<string, unknown>;
-  // ログと通知に出す名前の前置き
+  // ログに出す名前の前置き
   label?: string;
   fetch?: typeof fetch;
 }

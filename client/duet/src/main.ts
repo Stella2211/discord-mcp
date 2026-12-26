@@ -10,7 +10,8 @@ import { Notifier } from "./app";
 import { ConfigError, loadConfig, type Config } from "./config";
 import { createDecisionModel } from "./decision";
 import { Directory } from "./directory";
-import { childEnv, DuetQueue, DuetRouter, duetSender, FAILURE_STREAK, killInflightSends } from "./duet";
+import { childEnv, DuetQueue, DuetRouter, duetSender, killInflightSends } from "./duet";
+import { SYSTEM_NOTICE } from "./format";
 import { Gateway } from "./gateway";
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
@@ -165,13 +166,7 @@ async function main(): Promise<void> {
         minIntervalMs: config.NOTIFY_MIN_INTERVAL_SECONDS * 1000,
         log: route === undefined ? log : (m) => log(`${m}（宛先 ${route}）`),
         // 宛先つきのキューが続けて失敗したら、既定の宛先に1回だけ知らせる（既定のキュー自身は知らせる先がない）
-        onFailureStreak:
-          route === undefined
-            ? undefined
-            : (err) =>
-                queue.push(
-                  `Duet の宛先「${route}」に Discord の通知を送れていません（${FAILURE_STREAK}回続けて失敗）。duet-send の宛先表にその名前があるか確かめてください。最後のエラー: ${err.message.slice(0, 200)}`,
-                ),
+        onFailureStreak: route === undefined ? undefined : () => queue.push(SYSTEM_NOTICE.routeFailure),
       }),
   );
   const model = createDecisionModel(config);
@@ -182,9 +177,9 @@ async function main(): Promise<void> {
     rest,
     log,
     onDispatch: (event, data) => notifier.onDispatch(event, data),
-    onFatal: (reason) => {
+    onFatal: () => {
       // 設定を直すまで再接続しても無駄なので、止まったことを知らせて待機する（サービスの自動再起動で Identify を浪費しない）
-      queue.push(`Discord 通知Botが止まりました: ${reason}。設定を直してから、サービスを再起動してください。`);
+      queue.push(SYSTEM_NOTICE.gatewayStopped);
     },
   });
 

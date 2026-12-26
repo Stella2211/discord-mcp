@@ -9,7 +9,7 @@ discord-mcp は、Discord Bot を2か所から使うモノレポ（Bun workspace
 - ドキュメントの索引：`docs/README.md`（構成は `docs/architecture.md`）
 - 主要コマンド：`bun run typecheck`（3パッケージの型検査）、`bun test`、`cd client/duet && bun run check`、`cd packages/mcp && bun run dev` / `bun run smoke` / `bun run deploy`
 - 注意：`packages/mcp` と `packages/discord` は Workers でも動く。Bun 固有の API（`Bun.file` など）を使わない。Bun は開発ツールと、通知Botの実行環境としてだけ使う。
-- 注意：Discord の利用者が書いたもの（本文・名前）は、通知文でも MCP の結果でも `wrapUntrusted` の区切りの内側に置く。送信系は `allowed_mentions.parse` を空にし、通知は明示した人にだけ届ける。
+- 注意：Discord の利用者が書いたもの（本文・名前）は Duet の通知文に含めず、判定モデルの入力と MCP の結果では `wrapUntrusted` の区切りの内側に置く。送信系は `allowed_mentions.parse` を空にし、通知は明示した人にだけ届ける。
 - 注意：シークレット（Bot のトークン、API キー）・メールアドレス・Discord の ID をコードやドキュメントに書かない。例はプレースホルダーにする。
 - 注意：Discord の仕様（エンドポイント、Gateway の手順、エラーコード）は、変える前に https://docs.discord.com/developers の最新の記述で確かめる。
 

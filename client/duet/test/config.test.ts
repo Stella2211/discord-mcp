@@ -16,6 +16,14 @@ describe("loadConfig", () => {
     expect(c.DECISION_DEBOUNCE_SECONDS).toBe(20);
     expect(c.DUET_TAG).toBe("[Discord]");
   });
+  test("the retired MENTION_CONTEXT_MESSAGES setting is ignored, even if invalid", async () => {
+    const defaults = await loadConfig(base);
+    for (const value of ["0", "15", "invalid"]) {
+      const c = await loadConfig({ ...base, MENTION_CONTEXT_MESSAGES: value });
+      expect(c).toEqual(defaults);
+      expect(c).not.toHaveProperty("MENTION_CONTEXT_MESSAGES");
+    }
+  });
   test("STRICT_NOTIFY is off by default", async () => {
     expect((await loadConfig(base)).STRICT_NOTIFY).toBe(false);
     expect((await loadConfig({ ...base, STRICT_NOTIFY: "" })).STRICT_NOTIFY).toBe(false);
