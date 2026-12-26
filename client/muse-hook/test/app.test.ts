@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app";
+import { HISTORY_LIMIT } from "../src/state";
 
 const MESSAGE_ID = "100000000000000005";
 const CHANNEL_ID = "100000000000000002";
@@ -71,8 +72,7 @@ describe("wake-api", () => {
     });
 
     // 状態ファイルにも本文・著者名に相当するキーが無いことを確かめる。
-    const saved = JSON.parse(readFileSync(statePath, "utf8")) as Record<string, unknown>;
-    expect(Object.keys(saved).sort()).toEqual(["channel_id", "detected_at", "guild_id", "message_id"]);
+    expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual([latest]);
   });
 
   test("状態は再起動（アプリ作り直し）をまたいで保持される", async () => {
@@ -92,6 +92,38 @@ describe("wake-api", () => {
     // content のような余分なフィールドは保存されない。
     const latest = (await (await app.request("/latest")).json()) as Record<string, unknown>;
     expect("content" in latest).toBe(false);
+  });
+});
+
+describe("GET /pending", () => {
+  test("旧形式から引き継ぎ、再送で順序を変えず、再起動後も未処理分を再取得できる", async () => {
+    const { app, statePath } = setup({ address: "127.0.0.1" });
+    const baseline = { message_id: "10", channel_id: "20", guild_id: "30" };
+    writeFileSync(statePath, JSON.stringify({ ...baseline, detected_at: FIXED_NOW.toISOString() }));
+    const first = { ...baseline, message_id: "12" };
+    const second = { message_id: "11", channel_id: "21", guild_id: "31" };
+    await post(app, first);
+    await post(app, second);
+    await post(app, first);
+    const restarted = createApp({ statePath });
+    const read = async (after: string) => (await restarted.request(`/pending?after=${after}`)).json();
+    expect(await read("")).toEqual({ items: [baseline, first, second] });
+    expect(await read("10")).toEqual({ items: [first, second] });
+    expect(await read("10")).toEqual({ items: [first, second] });
+    expect(await read("11")).toEqual({ items: [] });
+    expect(await (await restarted.request("/latest")).json()).toEqual({
+      ...second, detected_at: FIXED_NOW.toISOString(),
+    });
+  });
+
+  test("上限を超えたら古い順に落とし、範囲外のカーソルには残った全件を返す", async () => {
+    const { app, statePath } = setup({ address: "127.0.0.1" });
+    const items = Array.from({ length: HISTORY_LIMIT + 2 }, (_, i) => ({
+      message_id: String(i + 1), channel_id: CHANNEL_ID, guild_id: GUILD_ID,
+    }));
+    for (const item of items) await post(app, item);
+    expect(JSON.parse(readFileSync(statePath, "utf8"))).toHaveLength(HISTORY_LIMIT);
+    expect(await (await app.request("/pending?after=1")).json()).toEqual({ items: items.slice(2) });
   });
 });
 

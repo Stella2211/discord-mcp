@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { getConnInfo } from "@hono/bun";
 import type { Context } from "hono";
-import { loadState, saveState, type WakeState } from "./state";
+import { appendState, loadHistory, type WakeState } from "./state";
 
 export interface WakeApiOptions {
   statePath: string;
@@ -26,7 +26,7 @@ function defaultRemoteAddress(c: Context): string | undefined {
   }
 }
 
-// GET /latest は公開してよい情報（ID 類だけ）を返し、
+// GET /latest と /pending は公開してよい情報（ID 類だけ）を返し、
 // POST /notify は同一ホスト上の通知スクリプトからしか受け付けない。
 // サーバーを Tailscale IP にバインドしても、書き込みは localhost 以外から
 // 到達できない、という二重の絞り込みにする。
@@ -36,11 +36,22 @@ export function createApp(opts: WakeApiOptions) {
   const app = new Hono();
 
   app.get("/latest", (c) => {
-    const state = loadState(opts.statePath);
+    const state = loadHistory(opts.statePath).at(-1);
     if (!state) {
       return c.json({ message_id: null, channel_id: null, guild_id: null, detected_at: null });
     }
     return c.json(state);
+  });
+
+  app.get("/pending", (c) => {
+    const history = loadHistory(opts.statePath);
+    const after = c.req.query("after");
+    const index = history.findIndex((item) => item.message_id === after);
+    // 未指定・保持範囲外なら残っている全件を返す。読み出しでは消さない。
+    const items = history.slice(index + 1).map(({ message_id, channel_id, guild_id }) => ({
+      message_id, channel_id, guild_id,
+    }));
+    return c.json({ items });
   });
 
   app.post("/notify", async (c) => {
@@ -66,7 +77,7 @@ export function createApp(opts: WakeApiOptions) {
       guild_id: b.guild_id as string,
       detected_at: now().toISOString(),
     };
-    saveState(opts.statePath, state);
+    appendState(opts.statePath, state);
     return c.json({ ok: true });
   });
 

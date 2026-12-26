@@ -5,7 +5,7 @@
 # 条件に合うものを検知し、メールは送らずに Wake API サーバー
 # （client/muse-hook の Hono 製サーバー）の POST /notify へ
 # {message_id, channel_id, guild_id} だけを送る。なゆた側の Muse Hook が
-# GET /latest をポーリングして新しい ID を検知し、なゆたを起動する。
+# GET /pending をポーリングして未処理の ID をまとめ、なゆたを起動する。
 #
 # 通知対象の条件は現行の discord-mail-notify.py（client/muse-mail）と同じ:
 #   - 対象サーバーに一致（DISCORD_WAKE_GUILD_IDS。運用では星図郵便局）

@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-// Wake API が保持する状態は「最新の通知対象メッセージの ID 類」だけ。
-// 投稿本文・著者名・トークンは絶対にここへ入れない（GET /latest でそのまま返すため）。
+// 受信順に保持する。本文・著者名・トークンは保存も返却もしない。
+export const HISTORY_LIMIT = 32;
+
 export interface WakeState {
   message_id: string;
   channel_id: string;
@@ -10,33 +11,42 @@ export interface WakeState {
   detected_at: string;
 }
 
-export function loadState(statePath: string): WakeState | null {
-  if (!existsSync(statePath)) return null;
+export function loadHistory(statePath: string): WakeState[] {
+  if (!existsSync(statePath)) return [];
+  // 読み込み自体が失敗した場合は空の履歴で上書きせず、POST を失敗させる。
+  const contents = readFileSync(statePath, "utf8");
   try {
-    const raw = JSON.parse(readFileSync(statePath, "utf8")) as Partial<WakeState>;
-    if (
-      typeof raw.message_id === "string" &&
-      typeof raw.channel_id === "string" &&
-      typeof raw.guild_id === "string" &&
-      typeof raw.detected_at === "string"
-    ) {
-      return {
-        message_id: raw.message_id,
-        channel_id: raw.channel_id,
-        guild_id: raw.guild_id,
-        detected_at: raw.detected_at,
-      };
+    const raw = JSON.parse(contents);
+    // 旧形式（最新の1件だけ）も履歴の先頭として引き継ぐ。
+    const entries = Array.isArray(raw) ? raw.slice(-HISTORY_LIMIT) : [raw];
+    const history: WakeState[] = [];
+    for (const entry of entries) {
+      const { message_id, channel_id, guild_id, detected_at } = entry ?? {};
+      if (
+        typeof message_id === "string" &&
+        typeof channel_id === "string" &&
+        typeof guild_id === "string" &&
+        typeof detected_at === "string"
+      ) {
+        history.push({ message_id, channel_id, guild_id, detected_at });
+      }
     }
+    return history;
   } catch {
     // 壊れた状態ファイルは「未登録」として扱い、次の POST で上書きさせる。
+    return [];
   }
-  return null;
 }
 
-// 書き込みは一時ファイル + rename でアトミックにする（読み手が中途半端な JSON を掴まない）。
-export function saveState(statePath: string, state: WakeState): void {
+// 同一プロセス内で読み出しから rename まで同期処理とし、連続する POST を取りこぼさない。
+export function appendState(statePath: string, state: WakeState): void {
+  const history = loadHistory(statePath);
+  if (history.some((item) => item.message_id === state.message_id)) return;
+  history.push(state);
+  if (history.length > HISTORY_LIMIT) history.shift();
+
   mkdirSync(dirname(statePath), { recursive: true });
   const tmp = `${statePath}.tmp-${process.pid}`;
-  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+  writeFileSync(tmp, `${JSON.stringify(history, null, 2)}\n`, "utf8");
   renameSync(tmp, statePath);
 }

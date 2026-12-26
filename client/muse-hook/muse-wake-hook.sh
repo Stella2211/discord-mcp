@@ -28,46 +28,52 @@ if [[ "${HTTPS_PROXY:-}" == *"@"* ]]; then
   proxy_user=$(printf '%s' "${HTTPS_PROXY}" | sed -E 's#^https?://([^@/]+)@.*#\1#')
 fi
 
-latest=""
+last_id=""
+if [ -f "$STATE_FILE" ]; then
+  last_id=$(cat "$STATE_FILE")
+fi
+
+pending=""
 if [ -n "$proxy_host" ]; then
   curl_args=(--fail --silent --show-error --max-time 10 --proxytunnel
     --proxy "http://${proxy_host}:3130")
   if [ -n "$proxy_user" ]; then
     curl_args+=(--proxy-user "$proxy_user")
   fi
-  latest=$(curl "${curl_args[@]}" "http://${WAKE_API_HOST}:${WAKE_API_PORT}/latest" 2>/dev/null </dev/null) || latest=""
+  pending=$(curl "${curl_args[@]}" "http://${WAKE_API_HOST}:${WAKE_API_PORT}/pending?after=${last_id}" 2>/dev/null </dev/null) || pending=""
 fi
 
-if [ -z "$latest" ]; then
+if [ -z "$pending" ]; then
   log "wake-api unreachable" '{}'
   silent "wake-api unreachable" '{}'
   exit 0
 fi
 
-message_id=$(printf '%s' "$latest" | jq -r '.message_id // empty')
-channel_id=$(printf '%s' "$latest" | jq -r '.channel_id // empty')
-if [ -z "$message_id" ]; then
-  silent "no messages yet" '{}'
+message_id=$(printf '%s' "$pending" | jq -r '.items[-1].message_id // empty')
+
+record_cursor() {
+  if [ "${HATCH_HOOK_DRY_RUN:-0}" != "1" ]; then
+    mkdir -p "$(dirname "$STATE_FILE")"
+    printf '%s' "$message_id" > "$STATE_FILE.tmp-$$"
+    mv "$STATE_FILE.tmp-$$" "$STATE_FILE"
+  fi
+}
+
+# 空の履歴も初回の基準にする。次に届く1件目は新着として扱う。
+if [ ! -f "$STATE_FILE" ]; then
+  record_cursor
+  silent "baseline recorded" '{}'
   exit 0
 fi
-
-last_id=""
-if [ -f "$STATE_FILE" ]; then
-  last_id=$(cat "$STATE_FILE")
-fi
-if [ "$message_id" = "$last_id" ]; then
+if [ -z "$message_id" ]; then
   silent "no new message" '{}'
   exit 0
 fi
 
-# 初回は基準の記録だけして起こさない（過去分で誤爆しないため）。
-if [ "${HATCH_HOOK_DRY_RUN:-0}" != "1" ]; then
-  mkdir -p "$(dirname "$STATE_FILE")"
-  printf '%s' "$message_id" > "$STATE_FILE"
-fi
-if [ -z "$last_id" ]; then
-  silent "baseline recorded" '{}'
-  exit 0
-fi
-
-wake "new discord message" "{\"message_id\":\"${message_id}\",\"channel_id\":\"${channel_id}\"}"
+# 従来の最新1件のキーを保ち、複数件のときだけ全件を受信順に添える。
+payload=$(printf '%s' "$pending" | jq -c '
+  .items | (last | {message_id, channel_id}) + (if length > 1 then {items: .} else {} end)
+')
+# wake が exit する実装でも、成功時だけカーソルを進める。失敗時は次回再試行。
+(wake "new discord message" "$payload")
+record_cursor
