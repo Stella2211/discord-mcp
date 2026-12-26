@@ -115,7 +115,7 @@ class McpPublisher:
             return
         try:
             ok = await self.callback.verify(sub["url"], id_, challenge, sub["secret"])
-        except (aiohttp.ClientError, TimeoutError, OSError, ValueError, TypeError, KeyError):
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError, TypeError, KeyError):
             ok = False
         if ok:
             LOG.info("MCP Events signed callback challenge verified")
@@ -127,7 +127,7 @@ class McpPublisher:
             LOG.warning("MCP Events callback verification rejected (host: %s)", host if host and DNS_NAME.fullmatch(host) else "(invalid)")
         try:
             await self.exchange({"op": "verify", "id": id_, "challenge": challenge, "ok": ok})
-        except (aiohttp.ClientError, TimeoutError, OSError, ValueError):
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
             pass
 
     async def poll_verifications(self):
@@ -142,7 +142,7 @@ class McpPublisher:
                         await asyncio.gather(*(self.verify_job(job) for job in pending[:16]))
                 else:
                     delay = min(5, 2 * delay)
-            except (aiohttp.ClientError, TimeoutError, OSError, ValueError):
+            except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
                 delay = min(5, 2 * delay)
             await asyncio.sleep(delay)
 
@@ -165,7 +165,7 @@ class McpPublisher:
                     may_have_delivered = True
                 elif status != 429:
                     break
-            except (aiohttp.ClientError, TimeoutError, OSError):
+            except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
                 # Reply may have been lost. Retry the same ID and do not also
                 # send a second Slack notification if acceptance is uncertain.
                 may_have_delivered = True
@@ -180,7 +180,7 @@ class McpPublisher:
             return False
         try:
             response = await self.exchange(metadata)
-        except (aiohttp.ClientError, TimeoutError, OSError, ValueError):
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
             return False  # This exchange cannot itself send OpenAI callbacks.
         jobs = (response or {}).get("jobs")
         if not isinstance(jobs, list) or not jobs:

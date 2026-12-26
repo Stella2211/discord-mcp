@@ -6,9 +6,9 @@ import hmac
 import socket
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 
-from mcp_events_relay import EventsConfig, event_metadata
+from mcp_events_relay import EventsConfig, McpPublisher, event_metadata
 from mcp_events_transport import CallbackRejected, PublicPinnedResolver, checked_callback, signed_body
 
 HOST = "callbacks.example.com"
@@ -73,6 +73,45 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(headers["webhook-signature"], f"v1,{expected}")
         self.assertEqual(headers["webhook-id"], "evt_2")
         self.assertEqual(headers["X-MCP-Subscription-Id"], "sub_1")
+
+
+class PublisherTimeoutTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        # Skip the HTTP session and background poller.
+        self.publisher = McpPublisher.__new__(McpPublisher)
+        self.publisher.config = SimpleNamespace(guilds={GUILD})
+        self.publisher.callback = AsyncMock()
+        self.publisher.exchange = AsyncMock(side_effect=asyncio.TimeoutError)
+
+    async def test_publish_timeout_allows_fallback(self):
+        self.assertFalse(await self.publisher.publish({"op": "emit"}))
+
+    async def test_verify_timeout_reports_failure_and_tolerates_ack_timeout(self):
+        self.publisher.callback.verify.side_effect = asyncio.TimeoutError
+        candidate = {"guild": GUILD, "id": "sub", "url": f"https://{HOST}/", "secret": "dummy"}
+        with self.assertLogs("discord-slack-bridge", level="WARNING"):
+            await self.publisher.verify_job({"candidate": candidate, "challenge": "test"})
+        self.publisher.exchange.assert_awaited_once_with(
+            {"op": "verify", "id": "sub", "challenge": "test", "ok": False}
+        )
+
+    async def test_poll_timeouts_back_off_then_reset_on_success(self):
+        self.publisher.exchange.side_effect = [asyncio.TimeoutError] * 3 + [{"pending": []}]
+        with patch("mcp_events_relay.asyncio.sleep", side_effect=[None, None, None, asyncio.CancelledError]) as sleep:
+            with self.assertRaises(asyncio.CancelledError):
+                await self.publisher.poll_verifications()
+        self.assertEqual(sleep.await_args_list, [call(2), call(4), call(5), call(1)])
+
+    async def test_delivery_timeouts_retry_same_event_and_suppress_fallback(self):
+        self.publisher.callback.send.side_effect = asyncio.TimeoutError
+        data = {"guild_id": str(GUILD), "message_id": "4"}
+        event = {"data": data, "eventId": f"discord-{GUILD}-4"}
+        job = {"event": event, "url": f"https://{HOST}/", "id": "sub", "secret": "dummy"}
+        with patch("mcp_events_relay.asyncio.sleep") as sleep:
+            self.assertTrue(await self.publisher.deliver_job(job, data))
+        expected = call(job["url"], "sub", event["eventId"], "dummy", event)
+        self.assertEqual(self.publisher.callback.send.await_args_list, [expected] * 3)
+        self.assertEqual(sleep.await_args_list, [call(0.25), call(0.5)])
 
 
 class DnsTests(unittest.IsolatedAsyncioTestCase):
