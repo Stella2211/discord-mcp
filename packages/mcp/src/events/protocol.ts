@@ -19,6 +19,19 @@ export const discordEventData = z.strictObject({
 });
 export type DiscordEventData = z.infer<typeof discordEventData>;
 
+// The bridge adds this only after resolving channel-scoped subscriptions.
+// Broker lookups still accept a single message, never a cross-channel summary.
+export const discordCallbackData = discordEventData.extend({
+  backlog: z.strictObject({
+    omitted_count: z.int().min(1).max(99),
+    channels: z.array(z.strictObject({
+      channel_id: snowflakeSchema,
+      count: z.int().min(1).max(99),
+      oldest_message_id: snowflakeSchema,
+    })).min(1).max(99),
+  }).optional(),
+});
+
 const callback = z.string().max(2048).refine((s) => {
   try {
     const url = new URL(s);
@@ -79,10 +92,10 @@ export function registerDiscordEvents(mcp: McpServer, events: EventCallbacks): v
   mcp.server.setRequestHandler("events/list", { params: z.object({}).optional() }, async () => ({
     events: [{
       name: DISCORD_MESSAGE_CREATED,
-      description: "A new message in an authorized Discord server, optionally scoped to a channel and its threads. The event includes IDs, not the message content.",
+      description: "A new message in an authorized Discord server, optionally scoped to a channel and its threads. When 10 or more messages are pending in a server, the latest matching message can include backlog: the omitted count and each affected channel’s omitted count and oldest omitted message ID. No message content or names.",
       delivery: ["webhook"],
       inputSchema: z.toJSONSchema(discordEventFilter),
-      payloadSchema: z.toJSONSchema(discordEventData),
+      payloadSchema: z.toJSONSchema(discordCallbackData),
     }],
   }));
   mcp.server.setRequestHandler("events/subscribe", { params: subscribe }, async (params) => {

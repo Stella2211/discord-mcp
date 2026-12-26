@@ -161,7 +161,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
                 await self.bridge.on_message(message())
         self.assertEqual(logs.records[0].getMessage(),
                          f"MCP Events queue full: guild_id={GUILD} channel_id={CHANNEL} message_id={MESSAGE}")
-        self.assertNotIn(MESSAGE, self.bridge.pending)
+        self.assertNotIn(MESSAGE, self.bridge.queue.pending)
         self.publisher.publish.assert_not_awaited()
 
     async def test_publisher_error_does_not_log_details_or_stop_sender(self):
@@ -174,4 +174,4 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             f"WARNING:{LOGGER}:MCP Events publisher error: guild_id={GUILD} channel_id={CHANNEL} message_id={MESSAGE}"
         ])
         self.assertEqual(self.bridge.recent, {MESSAGE + 1})
-        self.assertFalse(self.bridge.pending)
+        self.assertFalse(self.bridge.queue.pending)

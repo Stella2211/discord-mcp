@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 import discord
 
+from mcp_events_backlog import Backlog
 from mcp_events_relay import EventsConfig, McpPublisher, event_metadata, log_delivery_failure, read_ids
 
 LOG = logging.getLogger("discord-mcp-events-bridge")
@@ -83,8 +84,7 @@ class Bridge(discord.Client):
         super().__init__(intents=intents, max_messages=None)
         self.config = config
         self.events = None
-        self.queue = asyncio.Queue(maxsize=QUEUE_LIMIT)
-        self.pending = set()
+        self.queue = Backlog(maxsize=QUEUE_LIMIT)
         self.recent = set()
         self.order = deque()
         self.sender = None
@@ -105,37 +105,37 @@ class Bridge(discord.Client):
         LOG.info("Connected to Discord (bot ID %s)", self.user.id)
 
     async def on_message(self, message):
-        if message.id in self.pending or message.id in self.recent:
+        if message.id in self.queue.pending or message.id in self.recent:
             return
         if not eligible(message, self.config, self.user.id if self.user else None):
             return
         metadata = event_metadata(message)
         try:
-            self.queue.put_nowait((message.id, metadata))
+            self.queue.put_nowait(metadata)
         except asyncio.QueueFull:
             log_delivery_failure("queue full", metadata["data"])
             return
-        self.pending.add(message.id)
 
     async def deliver(self):
         while True:
-            message_id, metadata = await self.queue.get()
+            batch = await self.queue.get()
+            delivered = False
             try:
-                delivered = await self.events.publish(metadata)
+                delivered = await batch.publish(self.events)
             except Exception:
                 # Keep the sender running without logging exception text or URLs.
-                log_delivery_failure("publisher error", metadata["data"])
+                log_delivery_failure("publisher error", batch.data)
             else:
                 if delivered:
-                    self.recent.add(message_id)
-                    self.order.append(message_id)
-                    if len(self.order) > RECENT_LIMIT:
-                        self.recent.remove(self.order.popleft())
+                    for item in batch.items:
+                        message_id = int(item["data"]["message_id"])
+                        self.recent.add(message_id)
+                        self.order.append(message_id)
+                        if len(self.order) > RECENT_LIMIT:
+                            self.recent.remove(self.order.popleft())
                 else:
-                    log_delivery_failure("delivery failed", metadata["data"])
-            finally:
-                self.pending.discard(message_id)
-                self.queue.task_done()
+                    log_delivery_failure("delivery failed", batch.data)
+            self.queue.finish(batch, delivered)
 
 
 def main():

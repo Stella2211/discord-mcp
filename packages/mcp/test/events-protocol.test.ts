@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
 import { createServer } from "../src/server";
-import { DISCORD_MESSAGE_CREATED, type EventCallbacks } from "../src/events/protocol";
+import { DISCORD_MESSAGE_CREATED, discordCallbackData, discordEventData, type EventCallbacks } from "../src/events/protocol";
 
 const GUILD = "123456789012345678";
 const OTHER = "123456789012345679";
@@ -83,9 +83,30 @@ describe("MCP Events extension at the real HTTP transport boundary", () => {
       name: DISCORD_MESSAGE_CREATED,
       delivery: ["webhook"],
       inputSchema: { required: ["guild_id"] },
-      payloadSchema: { properties: { message_id: { type: "string" } } },
+      payloadSchema: { properties: {
+        message_id: { type: "string" },
+        backlog: { required: ["omitted_count", "channels"] },
+      } },
     });
     expect(result.events[0].payloadSchema.properties.text).toBeUndefined();
+    expect(result.events[0].payloadSchema.required).not.toContain("backlog");
+  });
+
+  test("only callbacks can add bounded ID-only omission details to a single message", () => {
+    const data = { guild_id: GUILD, channel_id: OTHER, author_id: GUILD, message_id: OTHER, source: "user" } as const;
+    const channel = { channel_id: OTHER, count: 9, oldest_message_id: GUILD };
+    const aggregate = { ...data, backlog: { omitted_count: 9, channels: [channel] } };
+    expect(discordCallbackData.parse(data)).toEqual(data);
+    expect(discordCallbackData.parse(aggregate)).toEqual(aggregate);
+    expect(discordEventData.safeParse(aggregate).success).toBe(false);
+    for (const invalid of [
+      { ...channel, count: 0 }, { ...channel, count: 100 }, { ...channel, oldest_message_id: "invalid" },
+      { ...channel, content: "private" }, { ...channel, display_name: "private" },
+    ]) {
+      expect(discordCallbackData.safeParse({
+        ...data, backlog: { omitted_count: 9, channels: [invalid] },
+      }).success).toBe(false);
+    }
   });
 
   test("only passes authorized and syntactically valid subscriptions to the backend", async () => {
