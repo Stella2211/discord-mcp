@@ -38,16 +38,34 @@ export const SYSTEM_NOTICE = {
   gatewayStopped: "Discord: 通知Botの停止",
 } as const;
 
-// 判定に使った本文や名前は参照せず、通知対象の投稿と投稿者の ID だけを対にする。
+export const BACKLOG_THRESHOLD = 10;
+
+export interface PostNotice {
+  count: number;
+  oldestId: string;
+  latest: { guildId: string; channelId: string; id: string; text: string };
+  text: string;
+}
+
+// 判定待ちの間に即時通知が先に届くこともある。順序の比較には投稿 ID を使い、投稿自体はキューに残さない。
 export function messageNotice(
   kind: keyof typeof NOTICE_LABEL,
   guildId: string,
   channelId: string,
   messages: readonly { id: string; author: { id: string } }[],
-): string {
-  const shown = messages.slice(-10);
-  const ids = shown.map((m) => `message_id: ${m.id} / user_id: ${m.author.id}`).join(", ");
-  const more = messages.length > shown.length ? ` ほか${messages.length - shown.length}件` : "";
-  const link = `https://discord.com/channels/${guildId}/${channelId}/${shown.at(-1)!.id}`;
-  return `Discord: ${NOTICE_LABEL[kind]} | guild_id: ${guildId} / channel_id: ${channelId} | ${ids}${more} | ${link} | 内容は read_messages で読んでください。`;
+): PostNotice {
+  let oldestId = messages[0]!.id;
+  let newest = messages[0]!;
+  for (const m of messages) {
+    if (BigInt(m.id) < BigInt(oldestId)) oldestId = m.id;
+    if (BigInt(m.id) > BigInt(newest.id)) newest = m;
+  }
+  const line = (shown: typeof messages) => {
+    const ids = shown.map((m) => `message_id: ${m.id} / user_id: ${m.author.id}`).join(", ");
+    const link = `https://discord.com/channels/${guildId}/${channelId}/${newest.id}`;
+    return `Discord: ${NOTICE_LABEL[kind]} | guild_id: ${guildId} / channel_id: ${channelId} | ${ids} | ${link} | 内容は read_messages で読んでください。`;
+  };
+  const latest = { guildId, channelId, id: newest.id, text: line([newest]) };
+  const count = messages.length;
+  return { count, oldestId, latest, text: count > 1 && count < BACKLOG_THRESHOLD ? line(messages) : latest.text };
 }

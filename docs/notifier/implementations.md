@@ -11,6 +11,7 @@
 | `client/duet/src/decision/` | 判定モデル。`prompt.ts`（プロンプトと出力の解釈）、`judge.ts`（判定モデルを呼び、失敗したら未判定で知らせる側に倒す。通知Botと試験用スクリプトで共通）、`clef.ts`（Workers AI の REST API に `state` と `questions` を送り、`result.answers.relevant.noul` の確率か `priority.score` の重要度のどちらかがしきい値以上なら関係ありとする）、`openai-compatible.ts`（openrouter もこれを使い、`provider: { zdr: true }` を足す）、`anthropic.ts`（`messages.parse` と zod の出力形式） |
 | `client/duet/src/routing.ts` | `resolveRoute`：チャンネルID → スレッドの親チャンネルID → サーバーID の順に `DUET_ROUTES` を引く（純粋関数）。載っていなければ `undefined`（既定の宛先） |
 | `client/duet/src/format.ts` | 判定モデル用の本文・表示名の整形、投稿通知の1行（種別・各 ID・リンク・`read_messages` の案内）の組み立て、運用通知の定型文 |
+| `client/duet/src/backlog.ts` | `Backlog`：最新の投稿通知と省略したチャンネルごとの件数・最古の ID を保持。即時通知と判定後の通知の順が前後しても投稿 ID で新旧を比べる。上限に収まらない要約はチャンネル単位で分割する |
 | `client/duet/src/duet.ts` | `DuetQueue`（間隔・まとめ・再送・失敗時の延長。`onFailureStreak` を、連続3回目の失敗で1回だけ呼ぶ。成功で数え直す）、`DuetRouter`（宛先ごとの `DuetQueue` を使うときに作る。合計の件数・送信中かを返す）、`truncateNotice`（区切りを閉じ直す切り詰め）、`duetSender`（duet-send の起動と時間の上限。`route` があれば `--to` を付ける） |
 | `client/duet/scripts/eval.ts` | 判定の試験。`eval/cases.json` の投稿を `.env` の判定モデルに `judge` で渡し、期待との一致と、Clef なら確率と重要度のしきい値ごとの見逃し・余計な通知を出す。`fail` の付いた投稿は偽の失敗で未判定の通知を確認する。`--profile-file` でプロフィールを比べる |
 | `client/duet/service/templates.ts` | systemd・launchd・タスク スケジューラの設定の中身 |
@@ -33,9 +34,9 @@
 - systemd の `WorkingDirectory=` は引用符を外さないので、引用符で囲まない（`%` だけ `%%` にする）。`ExecStart=` は引用符で囲み、`$` を `$$` にする。
 - 終了時の送り切りの待ち時間（60秒）が過ぎても送信中なら、`main.ts` が `killInflightSends`（`duet.ts`。実行中の duet-send を `killTree` でプロセスグループごと止める）を呼ぶ。専用のプロセスグループで動く duet-send には、終了のシグナルが届かないため。
 - duet-send の時間切れでは、子の `claude` も止める（Windows は `taskkill /T /F`。ほかは duet-send を `detached`（専用のプロセスグループ）で起動しておき、グループごと SIGKILL する）。
-- `Notifier` は通知を積むとき、投稿のチャンネル（スレッドなら親も）とサーバーから宛先を決めて `queue.push(text, route)` に渡す。お知らせの `push` は宛先を付けない。宛先つきの `DuetQueue` には `main.ts` が `onFailureStreak` を渡し、3回続けて失敗したら既定の宛先のキューに種類だけの状態通知を1回積む（失敗した通知は移さない）。`DUET_ROUTES` の ID はサーバー・チャンネル・スレッドの親チャンネルのもので、カテゴリのIDは一致しない。duet-send の既定の宛先の名前は載せない（載せると同じセッション向けのキューが2つできる）。`main.ts` の終了時の送り切り（毎回 `flush` を呼んで待機中の宛先も送る。送信中の間は少し待ち、何も送信中でなく合計が減らなかった回だけ失敗に数える）と1時間ごとのログは全キューの合計で見る。`--check` は `DUET_ROUTES` の宛先名ごとに `--dry-run --to` を1回ずつ実行する。
+- `Notifier` は通知を積むとき、投稿のチャンネル（スレッドなら親も）とサーバーから宛先を決めて `queue.push(notice, route)` に渡す。お知らせの `push` は宛先を付けない。宛先つきの `DuetQueue` には `main.ts` が `onFailureStreak` を渡し、3回続けて失敗したら既定の宛先のキューに種類だけの状態通知を1回積む（失敗した通知は移さない）。`DUET_ROUTES` の ID はサーバー・チャンネル・スレッドの親チャンネルのもので、カテゴリのIDは一致しない。duet-send の既定の宛先の名前は載せない（載せると同じセッション向けのキューが2つできる）。`main.ts` の終了時の送り切り（毎回 `flush` を呼んで待機中の宛先も送る。送信中の間は少し待ち、何も送信中でなく合計が減らなかった回だけ失敗に数える）と1時間ごとのログは全キューの合計で見る。`--check` は `DUET_ROUTES` の宛先名ごとに `--dry-run --to` を1回ずつ実行する。
 - ロックファイルは `openSync(..., "wx")` で排他に作る。古いロックの判定は「pid が動いていない」か「更新時刻が OS の起動より前」（再起動のあとは pid が使い回されるため）。
 
 ## テスト
 
-`client/duet/test/`：振り分け、Gateway（偽の WebSocket と時計。バックオフ、Resume の失敗からの Identify、壊れたペイロード）、通知の流れ（偽の REST・判定モデル・時計。見られないチャンネルの除外を含む）、通知対象の人が見られるかの判断（偽の REST と時計。非公開スレッドへの参加とそのキャッシュ）、通知行（種別・ID・リンク・`read_messages` の案内、まとめ時の最新10件と `ほかN件`）、宛先の解決、送信キュー（宛先ごとに分かれ、まとめない）、duet-send の起動（本物のサブプロセスで、標準入力・終了コード・時間切れ）、設定、判定モデル（偽の fetch で Clef と OpenRouter のリクエストと応答）、判定の出力の解釈、自動起動の設定の中身。
+`client/duet/test/`：振り分け、Gateway（偽の WebSocket と時計。バックオフ、Resume の失敗からの Identify、壊れたペイロード）、通知の流れ（偽の REST・判定モデル・時計。見られないチャンネルの除外を含む）、通知対象の人が見られるかの判断（偽の REST と時計。非公開スレッドへの参加とそのキャッシュ）、通知行（種別・ID・リンク・`read_messages` の案内、10投稿の境界・チャンネル別の省略と再送）、宛先の解決、送信キュー（宛先ごとに分かれ、まとめない）、duet-send の起動（本物のサブプロセスで、標準入力・終了コード・時間切れ）、設定、判定モデル（偽の fetch で Clef と OpenRouter のリクエストと応答）、判定の出力の解釈、自動起動の設定の中身。

@@ -5,7 +5,7 @@ import { judge, type DecisionModel } from "./decision";
 import type { Directory } from "./directory";
 import { resolveRoute } from "./routing";
 import { classify } from "./filter";
-import { authorName, messageNotice, messageText, SYSTEM_NOTICE } from "./format";
+import { authorName, messageNotice, messageText, type PostNotice, SYSTEM_NOTICE } from "./format";
 import { jst, messageImages } from "@discord-mcp/discord";
 import { loadImages } from "./decision/images";
 
@@ -15,7 +15,7 @@ export interface NotifierDeps {
   directory: Directory;
   model: DecisionModel | null;
   // route は duet-send の宛先。無ければ既定の宛先
-  queue: { push(text: string, route?: string): void };
+  queue: { push(notice: PostNotice | string, route?: string): void };
   // 画像のダウンロードに使う（テストで差し替える）
   fetchImage?: typeof fetch;
   log?: (msg: string) => void;

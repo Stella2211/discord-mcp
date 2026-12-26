@@ -1,10 +1,17 @@
 // duet-send を呼んで Claude Duet のコーディネーターに知らせる。
 // 送信は重い（claude -p --cloud を1回起動する）ので、最短間隔を空け、その間に溜まった通知は1通にまとめる。
 import { dirname } from "node:path";
+import { Backlog } from "./backlog";
+import { BACKLOG_THRESHOLD, type PostNotice } from "./format";
 
 // duet-send の上限は8000文字（タグ込み）。余裕を見てこの長さで区切る
 export const MAX_MESSAGE_CHARS = 7000;
 const SEPARATOR = "\n\n----------\n\n";
+
+function batchHeader(count: number, alerts: number): string {
+  const label = alerts && alerts < count ? `投稿 ${count - alerts} 件とお知らせ ${alerts} 件` : `通知 ${count} 件`;
+  return `（Discord の${label}をまとめて送ります）${SEPARATOR}`;
+}
 
 const OPEN_TAG = "<untrusted_discord>";
 const CLOSE_TAG = "</untrusted_discord>";
@@ -36,11 +43,14 @@ export interface DuetQueueOptions {
 // 連続して何回失敗したら知らせるか
 export const FAILURE_STREAK = 3;
 
-// 未送信として溜めておく件数の上限。超えたら古いものから捨てる
+// 送信中を除くキューの上限。投稿は集計し、超過分は古い運用通知から捨てる。
 export const MAX_PENDING = 50;
 
+type Pending = string | PostNotice | Backlog;
+const sizeOf = (item: Pending) => typeof item === "string" ? 1 : item.count;
+
 export class DuetQueue {
-  private pending: string[] = [];
+  private pending: Pending[] = [];
   private lastSentAt = -Infinity;
   private timer: unknown = null;
   private sending = false;
@@ -59,8 +69,9 @@ export class DuetQueue {
     this.setT = o.setTimeout ?? ((fn, ms) => setTimeout(fn, ms));
   }
 
+  // 終了時の送り切りやログには、集計後の配列長ではなく未送信の投稿数と運用通知数を返す。
   get size(): number {
-    return this.pending.length;
+    return this.pending.reduce((n, item) => n + sizeOf(item), 0);
   }
 
   // 送信中か（終了時に、送り終わるのを待つため）
@@ -68,18 +79,40 @@ export class DuetQueue {
     return this.sending;
   }
 
-  push(text: string): void {
-    this.pending.push(truncateNotice(text));
+  push(notice: string | PostNotice): void {
+    this.pending.push(typeof notice === "string" ? truncateNotice(notice) : notice);
     this.trim();
     this.schedule();
   }
 
-  // 送信中の分を除いて上限を超えた分を、古いものから捨てる
+  // 送信中の先頭部分と、すでに最新投稿を送った要約の続きは再集計しない。
   private trim(): void {
-    const over = this.pending.length - this.inflight - MAX_PENDING;
-    if (over <= 0) return;
-    this.pending.splice(this.inflight, over);
-    this.dropped += over;
+    let count = 0;
+    const groups: { index: number; item: PostNotice | Backlog }[] = [];
+    for (let i = this.inflight; i < this.pending.length; i++) {
+      const item = this.pending[i]!;
+      if (typeof item === "string" || !item.latest) continue;
+      groups.push({ index: i, item });
+      count += item.count;
+    }
+    if (count >= BACKLOG_THRESHOLD) {
+      const first = groups[0]!.item;
+      const backlog = first instanceof Backlog ? first : new Backlog();
+      // 最新投稿の元の位置に要約を置き、運用通知との前後関係を保つ。
+      let newest = groups[0]!.index;
+      for (const { index, item } of groups) {
+        if (item !== backlog) backlog.add(item);
+        if (item.latest === backlog.latest) newest = index;
+      }
+      this.pending[newest] = backlog;
+      for (const { index } of groups.reverse()) if (index !== newest) this.pending.splice(index, 1);
+    }
+    while (this.pending.length - this.inflight > MAX_PENDING) {
+      const i = this.pending.findIndex((item, i) => i >= this.inflight && typeof item === "string");
+      if (i < 0) break;
+      this.pending.splice(i, 1);
+      this.dropped++;
+    }
   }
 
   private schedule(): void {
@@ -97,22 +130,42 @@ export class DuetQueue {
   async flush(): Promise<void> {
     if (this.sending || this.pending.length === 0) return;
     this.sending = true;
-    let text = this.pending[0]!;
-    let taken = 1;
-    while (taken < this.pending.length && text.length + SEPARATOR.length + this.pending[taken]!.length <= MAX_MESSAGE_CHARS) {
-      text += SEPARATOR + this.pending[taken]!;
-      taken += 1;
+    let text = "";
+    let taken = 0;
+    let count = 0;
+    let alerts = 0;
+    let partial: Backlog | undefined;
+    for (const item of this.pending) {
+      const page = item instanceof Backlog
+        ? item.page(MAX_MESSAGE_CHARS)
+        : { text: typeof item === "string" ? item : item.text, count: sizeOf(item) };
+      // 分割が必要な要約は単独で送る。成功時にこのページの分だけ集計から引く。
+      if (item instanceof Backlog && page.count < item.count) {
+        if (taken) break;
+        partial = item;
+      }
+      const total = count + page.count;
+      const nextAlerts = alerts + (typeof item === "string" ? 1 : 0);
+      const header = taken ? batchHeader(total, nextAlerts) : "";
+      const next = taken ? text + SEPARATOR + page.text : page.text;
+      if (header.length + next.length > MAX_MESSAGE_CHARS) break;
+      text = next;
+      count = total;
+      alerts = nextAlerts;
+      taken++;
+      if (partial) break;
     }
     this.inflight = taken;
-    if (taken > 1) text = `（Discord の通知 ${taken} 件をまとめて送ります）${SEPARATOR}${text}`;
+    if (taken > 1) text = batchHeader(count, alerts) + text;
     try {
       await this.o.send(text);
-      this.pending.splice(0, taken);
+      if (partial) partial.removePage(count);
+      else this.pending.splice(0, taken);
       this.inflight = 0;
       this.failures = 0;
-      this.log(`duet: ${taken} 件を送信`);
+      this.log(`duet: ${count} 件を送信`);
     } catch (err) {
-      // 失敗した分は残して、間隔を空けてもう一度試す。溜まりすぎたら古いものから捨てる
+      // 失敗した分は残し、送信中に届いた分と合わせて再送する
       this.inflight = 0;
       this.failures += 1;
       this.log(`duet: 送信に失敗（${(err as Error).message}）`);
@@ -142,13 +195,13 @@ export class DuetRouter {
 
   constructor(private readonly make: (route: string | undefined) => DuetQueue) {}
 
-  push(text: string, route?: string): void {
+  push(notice: string | PostNotice, route?: string): void {
     let q = this.queues.get(route);
     if (!q) {
       q = this.make(route);
       this.queues.set(route, q);
     }
-    q.push(text);
+    q.push(notice);
   }
 
   // 全キューの未送信の合計

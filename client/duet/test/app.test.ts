@@ -61,7 +61,7 @@ function setup(opts: {
     rest,
     directory,
     model: opts.noModel ? null : model,
-    queue: { push: (t, r) => void (pushed.push(t), routes.push(r)) },
+    queue: { push: (t, r) => void (pushed.push(typeof t === "string" ? t : t.text), routes.push(r)) },
     log: () => {},
     debug: opts.debug ? (m) => void opts.debug!.push(m) : undefined,
     now: clock.now,
